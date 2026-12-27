@@ -1,0 +1,124 @@
+namespace blackbox
+
+@derive(Copy)
+priv struct Pair { first: u64, second: u64 }
+
+priv struct Snapshot {
+    tick: u64,
+    cpu: Pair,
+    ram: Pair,
+    net: Map<str, Pair>,
+    disk: Map<str, Pair>,
+}
+
+priv fn words(line: str) -> Vec<str> {
+    line.trim().replace("\t", " ").split(" ").filter { s => !s.is_empty() }
+}
+
+priv fn number(fields: Vec<str>, i: u64) -> u64 {
+    if i >= fields.len() { return 0 }
+    std.num.parse_u64(fields[i]) ?? 0
+}
+
+// Linux includes guest time in user and nice. Count through steal only.
+priv fn cpu_ticks(text: str) -> Pair {
+    let end = text.find("\n") ?? text.len()
+    let f = words(text[0..end])
+    if f.len() < 9 || f[0] != "cpu" { return Pair { first: 0, second: 0 } }
+    let total: u64 = 0
+    for i in 1..9 {
+        let n = std.num.parse_u64(f[i]) ?? std.u64.MAX
+        if n >= std.u64.MAX - total { return Pair { first: 0, second: 0 } }
+        total += n
+    }
+    Pair { first: total, second: number(f, 4) + number(f, 5) }
+}
+
+priv fn memory(text: str) -> Pair {
+    let total: u64 = 0
+    let available = std.u64.MAX
+    for line in text.lines() {
+        if line.starts_with("MemTotal:") { total = number(words(line), 1) }
+        if line.starts_with("MemAvailable:") {
+            let fields = words(line)
+            if fields.len() >= 2 { available = std.num.parse_u64(fields[1]) ?? std.u64.MAX }
+        }
+    }
+    if available <= total { return Pair { first: total - available, second: total } }
+    Pair { first: 0, second: 0 }
+}
+
+priv fn counters(f: Vec<str>, x: u64, y: u64) -> Option<Pair> {
+    let a = std.num.parse_u64(f[x]) ?? std.u64.MAX
+    let b = std.num.parse_u64(f[y]) ?? std.u64.MAX
+    if a == std.u64.MAX || b == std.u64.MAX { return .None }
+    .Some(Pair { first: a, second: b })
+}
+
+priv fn network(text: str) -> Map<str, Pair> {
+    let result: Map<str, Pair> = Map.new()
+    for line in text.lines() {
+        let parts = line.split(":")
+        if parts.len() != 2 { continue }
+        let name = parts[0].trim()
+        let f = words(parts[1])
+        if name != "lo" && f.len() >= 16 {
+            if counters(f, 0, 8) is .Some(p) { result.insert(name, p) }
+        }
+    }
+    move result
+}
+
+priv fn disks(text: str) -> Map<str, Pair> needs { std.sys.Fs } {
+    let result: Map<str, Pair> = Map.new()
+    for line in text.lines() {
+        let f = words(line)
+        if f.len() < 14 { continue }
+        let name = f[2].clone()
+        if std.sys.Fs.exists("/sys/block/$name/device") ?? false {
+            if counters(f, 5, 9) is .Some(p) { result.insert(name, p) }
+        }
+    }
+    move result
+}
+
+priv fn sample() -> Snapshot needs { std.sys.Fs, std.sys.Clock } {
+    Snapshot {
+        tick: std.sys.Clock.now(),
+        cpu: cpu_ticks(std.sys.Fs.read_text("/proc/stat") ?? ""),
+        ram: memory(std.sys.Fs.read_text("/proc/meminfo") ?? ""),
+        net: network(std.sys.Fs.read_text("/proc/net/dev") ?? ""),
+        disk: disks(std.sys.Fs.read_text("/proc/diskstats") ?? ""),
+    }
+}
+
+priv fn busy(a: Pair, b: Pair) -> Option<u64> {
+    if b.first <= a.first || b.second < a.second { return .None }
+    let total = b.first - a.first
+    let idle = b.second - a.second
+    if total > std.u64.MAX / 101 || idle > total { return .None }
+    .Some(((total - idle) * 100 + total / 2) / total)
+}
+
+// Match devices before subtracting. Never treat a new device's lifetime
+// totals as traffic during the latest interval.
+priv fn rates(a: Map<str, Pair>, b: Map<str, Pair>, ms: u64, unit: u64) -> Option<Pair> {
+    if ms == 0 { return .None }
+    let x: u64 = 0
+    let y: u64 = 0
+    let found = false
+    for key in b.keys_view() {
+        let .Some(old) = a.lookup(key) else { continue }
+        let .Some(newer) = b.lookup(key) else { continue }
+        if newer.first < old.first || newer.second < old.second { continue }
+        let max_delta = std.u64.MAX / unit / 1000
+        if newer.first - old.first > max_delta - x || newer.second - old.second > max_delta - y {
+            return .None
+        }
+        x += newer.first - old.first
+        y += newer.second - old.second
+        found = true
+    }
+    if !found { return .None }
+    .Some(Pair { first: x * unit * 1000 / ms, second: y * unit * 1000 / ms })
+}

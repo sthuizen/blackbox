@@ -1,0 +1,88 @@
+namespace blackbox
+
+test "ignore guest ticks and treat iowait as idle" {
+    let a = cpu_ticks("cpu  10 0 10 70 10 0 0 0 9 3\ncpu0 1")
+    let b = cpu_ticks("cpu  20 0 20 140 20 0 0 0 19 6")
+    assert a.first == 100
+    assert a.second == 80
+    assert busy(a, b) == .Some(20)
+    assert busy(b, a) == .None
+    assert busy(a, a) == .None
+}
+
+test "invalid CPU samples cannot look like valid activity" {
+    assert cpu_ticks("").first == 0
+    assert cpu_ticks("cpu 1 2").first == 0
+    assert cpu_ticks("cpu 1 2 3 - 5 6 7 8").first == 0
+}
+
+test "available memory can come before total" {
+    let m = memory("MemAvailable:\t 200 kB\nMemFree: 2 kB\nMemTotal: 800 kB")
+    assert m.first == 600
+    assert m.second == 800
+    assert memory("MemTotal: 100 kB").second == 0
+    assert memory("MemTotal: 1 kB\nMemAvailable: 2 kB").second == 0
+}
+
+test "network ignores loopback and malformed interfaces" {
+    let row = " 40 0 0 0 0 0 0 0 100 0 0 0 0 0 0 0"
+    let n = network("lo:$row\n eth0:$row\nbroken: 1\nbad: x$row")
+    assert n.len() == 1
+    let v = n.get("eth0")?
+    assert v.first == 40
+    assert v.second == 100
+}
+
+test "only matched devices with monotonic counters contribute" {
+    let a: Map<str, Pair> = Map.new()
+    let b: Map<str, Pair> = Map.new()
+    a.insert("disk", Pair { first: 10, second: 40 })
+    b.insert("disk", Pair { first: 12, second: 48 })
+    a.insert("gone", Pair { first: 99, second: 99 })
+    b.insert("new", Pair { first: 99, second: 99 })
+    a.insert("reset", Pair { first: 10, second: 12 })
+    b.insert("reset", Pair { first: 1, second: 20 })
+    let r = rates(a, b, 500, 512)
+    assert first(r) == .Some(2048)
+    assert second(r) == .Some(8192)
+    assert first(rates(a, b, 0, 1)) == .None
+    assert first(rates(b, a, 500, 1)) == .None
+}
+
+test "sysfs filters out partitions and virtual disk layers" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/sys/block/sda/device")?
+        let row = " 1 2 3 4 5 6 7 8 9 10 11"
+        let d = disks("8 0 sda$row\n8 1 sda1$row\n253 0 dm-0$row")
+        assert d.len() == 1
+        let v = d.get("sda")?
+        assert v.first == 3
+        assert v.second == 7
+    }
+}
+
+test "reject invalid options and conflicting limits" {
+    assert parse(["--interval", "99"]).is_none()
+    assert parse(["--interval", "60001"]).is_none()
+    assert parse(["--count"]).is_none()
+    assert parse(["--watch", "--count", "1"]).is_none()
+    assert parse(["--count", "0"]).is_none()
+    assert parse(["--unknown"]).is_none()
+    assert parse(["--count", "3", "--json", "--interval", "100"]).is_some()
+}
+
+test "missing values differ from measured zero" {
+    assert speed(.None) == "-"
+    assert speed(.Some(0)) == "0 B/s"
+    assert speed(.Some(1024)) == "1 KiB/s"
+    assert speed(.Some(1048576)) == "1 MiB/s"
+}
+
+test "JSON preserves missing counters as null" {
+    let r = Reading {
+        time: "2026-01-01T00:00:00Z", elapsed_ms: 1000,
+        cpu_pct: .None, ram_used_kib: 1, ram_total_kib: 2,
+        rx_bps: .None, tx_bps: .None, read_bps: .None, write_bps: .None,
+    }
+    assert std.json.encode(r).contains("\"read_bps\":null")
+}
