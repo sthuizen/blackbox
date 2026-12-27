@@ -20,7 +20,17 @@ BarWidget {
         id: button
         anchors.fill: parent
         bar: root.bar
-        text: root.recording ? "󰄙" : "󰻃"
+        text: "󰐰" // md-pulse
+        Rectangle {
+            visible: root.recording
+            width: Commons.Style.space(5)
+            height: width
+            radius: width / 2
+            anchors.centerIn: parent
+            anchors.horizontalCenterOffset: Commons.Style.space(8)
+            anchors.verticalCenterOffset: -Commons.Style.space(7)
+            color: "#ff6464"
+        }
         dimmed: !root.recording
         tooltipText: words.t(root.recording ? "runningTip" : "idleTip").replace(/[<>]/g, "")
         onTooltipHoveredChanged: if (tooltipHovered) status.running = true
