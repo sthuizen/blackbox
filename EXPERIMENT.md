@@ -39,3 +39,50 @@ An earlier first release build took 1.363 s with the development cache already p
 The parent samples VmHWM every 100 ms, so wall time includes up to roughly one polling interval of exit detection delay. Very short peaks before the first or after the last poll can be missed. CPU time includes process launch. Terminal rendering is excluded.
 
 Both modes were below the proposed 0.5% CPU and 50 MB memory budgets in this short test. These numbers cover four aggregate metrics only. They cannot predict the cost of recording history, tracking processes or rendering a dashboard. Repeat both modes at each milestone. For phase 2, measure the dashboard separately and check input latency under load.
+
+## Phase 2 · Interactive terminal dashboard · 2026-12-27
+
+Same Omarchy host, Blood 0.0.25 and Clang 23.1.5. [Implementation and clean CI run](https://github.com/sthuizen/blackbox/actions/runs/52181288904). All 14 tests executed and passed on Ubuntu, followed by lint, a release build, CLI checks and a pseudo-terminal (PTY) session.
+
+### Resource use
+
+| Mode | Interval | Wall | Process CPU time | One core | Sampled peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Text | 1 s | 30.090 s | 9.55 ms | 0.032% | 2900 KiB |
+| JSON | 1 s | 30.080 s | 10.00 ms | 0.033% | 2880 KiB |
+| Dashboard | 1 s | 30.032 s | 14.70 ms | 0.049% | 3228 KiB |
+| Dashboard | 100 ms | 30.042 s | 122.27 ms | 0.407% | 3260 KiB |
+
+Text CPU changed from 0.030% to 0.032%, too small a difference to interpret from one run. Relative to the current text mode, the default dashboard added 328 KiB sampled peak RSS. Ten refreshes per second used about eight times as much CPU as one. All measurements exclude the terminal emulator and the Python reader. These 30-second runs do not establish long-term stability.
+
+The first release build with the TUI took 6.864 s, then 40 ms unchanged. The executable grew from 530,904 to 1,092,056 bytes (2.06×). The first and repeated test passes took 1.541 s and 0.504 s. They executed two and one of the original nine tests respectively, reusing the rest. Check and lint took 15 and 14 ms. These local development timings preceded the five new dashboard tests and used a populated dependency cache.
+
+### Responsiveness
+
+A 90×24 PTY received the initial dashboard heading after 1.94 ms at the default interval. The first real rates require another sampling interval. In a separate run we toggled pause 40 times at a 500 ms interval, timing each space key until the changed status arrived at the PTY reader.
+
+| Condition | Median | Maximum |
+| --- | ---: | ---: |
+| Normal scheduling | 0.033 ms | 0.049 ms |
+| Monitor sharing one logical CPU with a busy loop | 0.036 ms | 0.233 ms |
+
+These are short bursts with little history, measuring transport and application response. Screen painting, keyboard hardware latency and sustained input during heavy I/O remain unmeasured.
+
+### What changed for the agent
+
+- Blood's package manager reported the exact grants needed by tui and terminal. Six first-party packages are locked. The monitor still needs no project-specific C code.
+- The compiler rejected granting the whole host in a helper. We moved the terminal providers to main and declared the helper's services. A second diagnostic identified the missing move parameter in the update callback.
+- TUI ticks request a redraw. The redraw callback checks elapsed monotonic time before sampling so a keyboard burst cannot add a reading for each key. Lint flagged cloning a string inside a graph loop. Branching at the text call removed the copy.
+- In-memory TUI tests check the compact screen, help and resize prompt. Separate PTY checks exercise the executable, alternate screen and terminal restoration. Manual tmux checks covered arrow keys, resizing from 86×24 to 48×12, pause, help, quit and Ctrl+C.
+
+### Reproduce on Linux
+
+With Python 3.11+ and Blood 0.0.25, run these commands in order on an otherwise idle machine. The contention test briefly starts a CPU-bound child on one logical CPU. No administrator access is required.
+
+```sh
+blood pkg fetch
+python3 tools/measure.py
+python3 tools/dashboard.py --measure
+```
+
+Phase 3 should measure an idle collector separately from its viewer, profile storage writes and test retention and recovery across restarts.
