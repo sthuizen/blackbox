@@ -1,0 +1,32 @@
+namespace blackbox
+
+test "archive merges peaks and expires old minutes" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        schema()?
+        persist(Peak { minute: 1 }, 1)?
+        persist(Peak { minute: 1441, cpu: 80, ram: 50 }, 1)?
+        persist(Peak { minute: 1441, cpu: 20, ram: 90 }, 1)?
+        let rows = sql.query_as<Peak>("SELECT * FROM peaks", [])?
+        assert rows.len() == 1
+        assert rows[0].cpu == 80
+        assert rows[0].ram == 90
+        assert rows[0].gpu == -1
+    }
+}
+
+test "incident evidence uses the chosen percentage and independent sensor limits" {
+    let p = Peak { minute: 42, cpu: 90, ram: 89, temp: 90, wr: 104857600 }
+    let text = describe(p, 90)
+    assert text.contains("CPU 90%")
+    assert !text.contains("RAM")
+    assert text.contains("temperature")
+    assert text.contains("100 MiB/s")
+    assert describe(Peak { minute: 0 }, 1).is_empty()
+}
+
+test "settings stay within safe bounds" {
+    assert allowed(Preferences {})
+    assert !allowed(Preferences { days: 31 })
+    assert !allowed(Preferences { interval: 99 })
+    assert !allowed(Preferences { threshold: 0 })
+}

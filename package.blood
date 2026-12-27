@@ -1,8 +1,15 @@
 Package {
     name: "blackbox"
-    version: "0.3.0"
+    version: "0.4.0"
     entry: "blackbox.main"
     ffi: Ffi {}
-    deps: [Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }]
-    grants: [Grant { via: ["tui", "terminal"], caps: [.Env], allow_ffi: true }]
+    deps: [
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },
+        Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }
+    ]
+    grants: [
+        Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] },
+        Grant { via: ["sql.sqlite", "sql"], caps: [.Clock] },
+        Grant { via: ["tui", "terminal"], caps: [.Env], allow_ffi: true }
+    ]
 }

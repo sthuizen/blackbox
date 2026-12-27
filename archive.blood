@@ -1,0 +1,113 @@
+namespace blackbox
+
+@derive(std.Json, Copy)
+priv struct Preferences { interval: u64 = 1000, days: u64 = 7, threshold: u64 = 90 }
+
+priv fn allowed(p: Preferences) -> bool {
+    p.interval >= 100 && p.interval <= 60000 && p.days >= 1 && p.days <= 30 && p.threshold >= 1 && p.threshold <= 100
+}
+
+priv fn preferences(dir: str) -> Preferences needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read_text("$dir/settings.json") ?? ""
+    let p = std.json.decode<Preferences>(raw) ?? Preferences {}
+    if allowed(p) { p } else { Preferences {} }
+}
+
+priv fn ensure_private(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(dir) ?? dir)?
+    if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 448)? }
+    let st = std.sys.Fs.stat(dir)?
+    if st.kind != .Dir || (st.mode & 63) != 0 {
+        fail std.sys.IoError { kind: .Denied, path: dir.clone() }
+    }
+}
+
+@derive(sql.Row, std.Json)
+priv struct Peak {
+    minute: i64, cpu: i64 = -1, ram: i64 = -1, rx: i64 = -1, tx: i64 = -1,
+    rd: i64 = -1, wr: i64 = -1, gpu: i64 = -1, temp: i64 = -1, power: i64 = -1,
+}
+
+priv fn observed(n: Option<u64>) -> i64 {
+    if n is .Some(v) { return v.to_i64() }
+    -1
+}
+
+priv fn sensor(path: str, divisor: u64, limit: u64) -> i64 needs { std.sys.Fs } {
+    if path.is_empty() { return -1 }
+    let raw = std.sys.Fs.read_text(path) ?? ""
+    let n = std.num.parse_u64(raw.trim()) ?? std.u64.MAX
+    if n / divisor > limit { return -1 }
+    (n / divisor).to_i64()
+}
+
+priv struct Sensors { gpu: str = "", temp: str = "", power: str = "" }
+
+priv fn sensors() -> Sensors needs { std.sys.Fs } {
+    let s = Sensors {}
+    let cards = std.sys.Fs.list("/sys/class/drm") ?? []
+    for card in cards {
+        let path = "/sys/class/drm/${card.name}/device/gpu_busy_percent"
+        if card.name.starts_with("card") && (std.sys.Fs.exists(path) ?? false) { s.gpu = move path; break }
+    }
+    let chips = std.sys.Fs.list("/sys/class/hwmon") ?? []
+    for chip in chips {
+        let path = "/sys/class/hwmon/${chip.name}"
+        let name = (std.sys.Fs.read_text("$path/name") ?? "").trim()
+        if name == "k10temp" || name == "coretemp" { s.temp = "$path/temp1_input"; break }
+    }
+    let cells = std.sys.Fs.list("/sys/class/power_supply") ?? []
+    for cell in cells {
+        if cell.name.starts_with("BAT") { s.power = "/sys/class/power_supply/${cell.name}"; break }
+    }
+    move s
+}
+
+priv fn observe(mut p: Peak, r: Reading, s: Sensors) needs { std.sys.Fs } {
+    p.cpu = std.num.max(p.cpu, observed(r.cpu_pct))
+    p.ram = std.num.max(p.ram, (r.ram_used_kib * 100 / r.ram_total_kib).to_i64())
+    p.rx = std.num.max(p.rx, observed(r.rx_bps))
+    p.tx = std.num.max(p.tx, observed(r.tx_bps))
+    p.rd = std.num.max(p.rd, observed(r.read_bps))
+    p.wr = std.num.max(p.wr, observed(r.write_bps))
+    p.gpu = std.num.max(p.gpu, sensor(s.gpu, 1, 100))
+    p.temp = std.num.max(p.temp, sensor(s.temp, 1000, 200))
+    if !s.power.is_empty() {
+        let mw = sensor("${s.power}/power_now", 1000, 1000000)
+        if mw < 0 {
+            let ma = sensor("${s.power}/current_now", 1000, 100000)
+            let mv = sensor("${s.power}/voltage_now", 1000, 100000)
+            if ma >= 0 && mv >= 0 { mw = ma * mv / 1000 }
+        }
+        p.power = std.num.max(p.power, mw)
+    }
+}
+
+priv fn schema() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("CREATE TABLE IF NOT EXISTS peaks(minute INTEGER PRIMARY KEY,cpu INTEGER,ram INTEGER,rx INTEGER,tx INTEGER,rd INTEGER,wr INTEGER,gpu INTEGER,temp INTEGER,power INTEGER)")?
+}
+
+priv fn persist(p: Peak, days: u64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec("INSERT INTO peaks VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(minute) DO UPDATE SET cpu=max(cpu,excluded.cpu),ram=max(ram,excluded.ram),rx=max(rx,excluded.rx),tx=max(tx,excluded.tx),rd=max(rd,excluded.rd),wr=max(wr,excluded.wr),gpu=max(gpu,excluded.gpu),temp=max(temp,excluded.temp),power=max(power,excluded.power)", [
+        sql.int(p.minute), sql.int(p.cpu), sql.int(p.ram), sql.int(p.rx), sql.int(p.tx),
+        sql.int(p.rd), sql.int(p.wr), sql.int(p.gpu), sql.int(p.temp), sql.int(p.power),
+    ])?
+    let _ = sql.exec("DELETE FROM peaks WHERE minute <= ?", [sql.int(p.minute - days.to_i64() * 1440)])?
+}
+
+priv fn now_minute() -> i64 needs { std.sys.Clock } {
+    std.sys.Clock.wall().ns / 60000000000
+}
+
+priv fn archive(dir: str, p: Peak, days: u64) needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
+    provide { sql.sqlite.Open("$dir/history.sqlite", .{}) } {
+        schema()?
+        persist(p, days)?
+    }
+}
+
+priv fn timeline(dir: str, start: i64, end: i64, step: i64) -> Vec<Peak> needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
+    provide { sql.sqlite.Open("$dir/history.sqlite", .{}) } {
+        sql.query_as<Peak>("SELECT (minute / ?) * ? AS minute,max(cpu) AS cpu,max(ram) AS ram,max(rx) AS rx,max(tx) AS tx,max(rd) AS rd,max(wr) AS wr,max(gpu) AS gpu,max(temp) AS temp,max(power) AS power FROM peaks WHERE minute BETWEEN ? AND ? GROUP BY (minute / ?) ORDER BY minute", [sql.int(step),sql.int(step),sql.int(start),sql.int(end),sql.int(step)])?
+    }
+}

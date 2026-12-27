@@ -28,4 +28,5 @@ jobs:
           blood build --release -o blackbox
           python3 tools/smoke.py
           python3 tools/recorder.py
+          python3 tools/archive.py
           timeout 30 python3 tools/dashboard.py

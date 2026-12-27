@@ -1,0 +1,63 @@
+namespace blackbox
+
+priv fn describe(p: Peak, threshold: i64) -> str {
+    let flags: Vec<str> = []
+    if p.cpu >= threshold { flags.push("CPU ${p.cpu}%") }
+    if p.ram >= threshold { flags.push("RAM ${p.ram}%") }
+    if p.gpu >= threshold { flags.push("GPU ${p.gpu}%") }
+    if p.temp >= 90 { flags.push("CPU temperature ${p.temp} C") }
+    if p.wr >= 104857600 { flags.push("Disk writes ${p.wr / 1048576} MiB/s") }
+    if p.rd >= 104857600 { flags.push("Disk reads ${p.rd / 1048576} MiB/s") }
+    std.text.join(flags, "  |  ")
+}
+
+priv fn commands(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let dir = state_dir()
+    if dir.is_empty() { return 1 }
+    let p = preferences(dir)
+    if args[0] == "--settings" && args.len() == 1 {
+        std.sys.Stdio.write_out("${std.json.encode(p)}\n")?
+        return 0
+    }
+    if args[0] == "--configure" && args.len() == 4 {
+        let new_p = Preferences { interval: number(args, 1), days: number(args, 2), threshold: number(args, 3) }
+        if !allowed(new_p) { return 2 }
+        ensure_private(dir)?
+        std.sys.Fs.write_atomic("$dir/settings.json", std.json.encode(new_p))?
+        return 0
+    }
+    if args[0] != "--timeline" && args[0] != "--report" { return 2 }
+    if args.len() < 2 || args.len() > 3 { return 2 }
+    let minutes = number(args, 1)
+    let offset = if args.len() == 3 { std.num.parse_u64(args[2]) ?? std.u64.MAX } else { 0 }
+    if minutes < 1 || minutes > 43200 || offset > 43200 { return 2 }
+    let end = now_minute() - offset.to_i64()
+    let start = end - minutes.to_i64() + 1
+    let report = args[0] == "--report"
+    let step = if report { 1 } else { ((minutes + 239) / 240).to_i64() }
+    if !std.sys.Fs.exists("$dir/history.sqlite")? {
+        std.sys.Stdio.eprintln("No archive yet. Start the recorder first.")
+        return 1
+    }
+    let .Ok(rows) = try timeline(dir, start, end, step) else {
+        std.sys.Stdio.eprintln("Cannot query Blackbox history")
+        return 1
+    }
+    if !report {
+        std.sys.Stdio.write_out("${std.json.encode(rows)}\n")?
+        return 0
+    }
+    let hits: u64 = 0
+    for row in rows {
+        let flags = describe(row, p.threshold.to_i64())
+        if !flags.is_empty() {
+            hits += 1
+            if hits > 500 { continue }
+            let stamp = std.time.format_rfc3339(std.time.Timestamp { ns: row.minute * 60000000000 })
+            std.sys.Stdio.write_out("$stamp  $flags\n")?
+        }
+    }
+    if hits > 500 { std.sys.Stdio.write_out("Showing the first 500 flagged minutes. Narrow the time range for details.\n")? }
+    std.sys.Stdio.write_out("$hits flagged minutes / ${rows.len()} recorded   •   $minutes min window\n")?
+    0
+}
