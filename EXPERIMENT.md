@@ -112,3 +112,38 @@ The release binary grew from 1,092,056 to 1,206,744 bytes (+10.5%). The first ti
 - A separate local test used a temporary user service with an isolated state path. After SIGKILL, systemd reported one automatic restart and a new process ID. The same open dashboard advanced from two to four saved readings without reconnecting manually. This tests process failure, not power loss.
 
 Run `python3 tools/measure.py` and then `python3 tools/recorder.py --measure` to repeat these checks with a temporary state directory. The next phase should compare time-range query cost, retention and recovery against this simple file baseline.
+
+## Phases 4–7 · Archive, desktop viewer and incident reports · 2026-12-27
+
+Blackbox 0.4.0 uses Blood 0.0.25, Clang 23.1.5 and the same Omarchy x86-64 machine. The collector, archive, CLI and reports run in Blood. The viewer is a native Qt Quick window inside Omarchy's existing Quickshell process. This lets the plugin share the shell's theme and avoids installing the separate graphics stack for Blood's desktop UI. This milestone evaluates Blood's SQL packages and its integration with a graphical client. It does not benchmark Blood's GPU renderer.
+
+### Recording and build costs
+
+| Mode | Wall | Process CPU | One core | Sampled peak RSS | Raw bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Recorder, 30 readings at 1000 ms | 30.069 s | 35.13 ms | 0.117% | 8556 KiB | 5376 |
+| Recorder, 300 readings at 100 ms | 30.267 s | 233.72 ms | 0.772% | 8560 KiB | 51654 |
+
+Run `python3 tools/recorder.py --measure` to repeat the process measurements. The default recorder stayed under the original 0.5% CPU and 50 MiB targets. The fast setting exceeded the CPU goal. The default recorder used about three times the CPU and 2.8 times the resident memory of phase 3. The comparison includes sensor collection, settings checks and database work. The samples were taken with a new archive and exclude the graphical shell, long-term growth, filesystem write amplification and the cost of pruning a full archive.
+
+Linking the additional packages grew the executable from 1,206,744 to 6,236,632 bytes. The first timed release build with SQLite took 37.805 s, an unchanged rebuild took 80 ms, and a subsequent incremental release build after changes to sensor and report code took 6.047 s. Test runs with the new SQL suite took 13.157 s (8 executed, 13 cached) and 2.508 s (3 executed, 18 cached). The [clean Ubuntu job](https://github.com/sthuizen/blackbox/actions/runs/52187915483) ran all 21 tests. Type checks, lint, the executable smoke tests and archive checks passed.
+
+### Query latency
+
+For a synthetic 30-day archive, a Python SQLite connection filled the Blood-created database with 43,200 consecutive minutes. CPU cycled from 0 to 100 and the other eight counters were fixed. The resulting main database file occupied 2,953,216 bytes. Median wall time over five sequential release CLI invocations includes process launch, database open, output generation and capture. No cache eviction was attempted.
+
+| Command | Median | Result |
+| --- | ---: | --- |
+| `blackbox --timeline 60` | 4.05 ms | 60 minute rows |
+| `blackbox --timeline 43200` | 23.03 ms | 241 aligned peak buckets including partial edges |
+| `blackbox --report 43200` | 83.46 ms | 4,697 flagged minutes, first 500 detailed |
+
+The portable archive test uses a second synthetic fixture and checks interoperability in both directions, offset queries, settings, the incident threshold, pruning and SQLite integrity. The data is synthetic. There is no month-long live stability result yet.
+
+### Integration findings
+
+- Blood's SQLite adapter needed explicit capabilities for both transitive packages. Aggregate queries and the upsert for same-minute peaks worked with the bundled implementation.
+- This machine exposes battery current and voltage instead of power_now. Blackbox now estimates mW from those readings when direct power is unavailable. Sensor support varies between computers.
+- The running shell reserves the name service for injected objects. An early callback name collided with it even though the isolated preview worked. The installed panel was retested after renaming the callback and refreshing the shell. A narrow 545×702 tile exposed clipping that wasn't visible at the default window size. The revised layout was verified at both sizes.
+- The local offscreen test drives the viewer's start/stop, login, incident and settings controls with a mock systemctl and isolated state. Separately, a transient systemd user service picked up an interval change from 1000 ms to 200 ms while running. The live user recorder was left disabled.
+- Reports preserve the time and threshold evidence. Aggregated peaks do not establish causes or identify a process responsible for the event.

@@ -2,13 +2,13 @@
 
 [![Linux checks](https://github.com/sthuizen/blackbox/actions/workflows/test.yml/badge.svg)](https://github.com/sthuizen/blackbox/actions/workflows/test.yml) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A small Linux system monitor built for Omarchy in [Blood](https://github.com/anomalyco/blood). The longer-term goal is a desktop flight recorder that can answer “what happened just before my laptop slowed down?”
+Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**Phase 3 adds an opt-in background recorder.** Look back at activity before you opened the dashboard. Live commands remain memory-only. Recording needs no root privileges and makes no network requests. No desktop session or Hyprland dependency is required.
+**0.4.0** adds a native Qt Quick viewer for the Omarchy tray. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
-```text
-2026-01-01T12:00:00Z  CPU 8%  RAM 4200/15872 MiB  NET RX 31 KiB/s  TX 2 KiB/s  DISK R 0 B/s  W 6 MiB/s
-```
+![Blackbox timeline with example CPU activity](docs/timeline.png)
+
+*The viewer running with synthetic data. The palette follows the active Omarchy theme.*
 
 This is also a public experiment in AI-assisted development. The [experiment log](EXPERIMENT.md) tracks build times, resource use, compiler feedback and mistakes as the project grows.
 
@@ -41,6 +41,59 @@ To install for your account, run `install -Dm755 blackbox ~/.local/bin/blackbox`
 | `-h`, `--help` | Show usage. |
 
 The first live reading takes one interval because rates require two samples. Add the time spent collecting and printing to estimate the actual period. Invalid arguments exit with 2. Missing required CPU or memory data exits with 1.
+
+## Omarchy tray and graphical controls
+
+From the checkout, after building the release binary, run the installer as your normal user. It installs the executable, systemd user unit and local Quickshell plugin, then adds Blackbox to the tray drawer. It does not start or enable recording. Tested on Omarchy 4.6.3 with the Omarchy shell.
+
+```sh
+tools/install-omarchy.sh
+systemctl --user enable --now blackbox.service
+omarchy-shell shell summon sthuizen.blackbox '{}'
+```
+
+The second command starts recording now and on subsequent user logins. This is a user service and does not guarantee collection before login or after logout. To start once without enabling future logins, use `systemctl --user start blackbox.service` instead. After upgrading an already running recorder, use `systemctl --user restart blackbox.service`. If the shell still shows an old plugin version after an upgrade, run `omarchy restart shell`.
+
+Open the tray drawer and left-click the Blackbox icon. Right-click opens the live terminal dashboard. The tray checks service state when loaded and on hover. The window refreshes every ten seconds while open. To place the icon beside the tray instead of inside the drawer, run `omarchy bar move sthuizen.blackbox --after omarchy.tray`.
+
+- **Timeline** — choose a time range, use the arrows to go back or forward, and click a metric to graph it. Hover to inspect the nearest recorded bucket. Click the graph to hold or release the selection. The newest point can be older than the current time. Check the date above the graph. Window times are local.
+- **Incidents** — read flagged minutes for the selected range and copy the plain-text report. Reports use UTC and identify observed peaks, including peaks in different metrics that may have occurred at different seconds.
+- **Settings** — edit sampling interval, saved minute retention and the CPU/RAM/GPU percentage threshold. Save applies settings without restarting the recorder. Start at login changes the systemd enablement immediately. Start/Stop recording controls the current session separately.
+
+![Blackbox recorder settings](docs/settings.png)
+
+For an optional hotkey, first check `omarchy menu keybindings --print`. If Super+B is free, add this line to `~/.config/hypr/bindings.lua` and check `hyprctl configerrors` after reloading.
+
+```lua
+o.bind("SUPER + B", "Blackbox", { panel = "sthuizen.blackbox" })
+```
+
+To hide the widget, run `omarchy plugin disable sthuizen.blackbox`. Disabling the plugin does not stop the recorder. Remove the optional binding if it is no longer needed.
+
+## Archive and incident queries
+
+```sh
+blackbox --settings
+blackbox --configure 1000 7 90
+blackbox --timeline 60
+blackbox --timeline 60 60
+blackbox --report 1440
+blackbox --report 60 60 > previous-hour.txt
+```
+
+`--configure` takes milliseconds (100–60000), days (1–30), then threshold percent (1–100). The example shows the defaults. Settings live in `settings.json`. The writer checks for changes about once per second between samples. An explicit `--interval` overrides the saved interval. Lowering retention prunes older minutes on the next successful archive update. Increasing it cannot recover deleted rows.
+
+Queries take a window of 1–43200 minutes and an optional offset of 0–43200 minutes back from now. The current minute counts toward the window. `--timeline` returns a JSON array sorted by UTC minute, with up to 241 time buckets aligned to the Unix epoch. The bucket width is the requested minutes divided by 240, rounded up. Edge buckets can be partial. Each value is the peak over its bucket. Missing buckets represent gaps. A value of -1 means the sensor or counter was unavailable.
+
+| Field | Meaning |
+| --- | --- |
+| `minute` | UTC minutes since 1970-01-01, at the start of the bucket |
+| `cpu`, `ram`, `gpu` | Utilization in whole percent. GPU uses the first available DRM gpu_busy_percent sensor. |
+| `temp` | CPU temperature in °C from k10temp or coretemp temp1_input |
+| `power` | First battery's power magnitude in mW, from power_now or current × voltage. This is not wall power. |
+| `rx`, `tx`, `rd`, `wr` | Network receive/send and disk read/write in bytes per second |
+
+`--report` examines individual minutes before downsampling. It flags CPU, RAM or GPU at or above the configured threshold, CPU temperatures of at least 90°C, and disk reads or writes of at least 100 MiB/s. It counts all flagged minutes and prints the first 500. These are configurable diagnostics and fixed heuristics, not causal attribution. No process names, window titles, journal contents or application data are recorded.
 
 ## Background recorder
 
@@ -76,9 +129,13 @@ Blackbox records UTC timestamps, sample durations and aggregate CPU, RAM, disk a
 
 Files live in `$XDG_STATE_HOME/blackbox`, falling back to `~/.local/state/blackbox`. The writer creates a private directory (0700) and files (0600). A kernel lock on `writer.lock` prevents duplicate writers. Leave that file in place while recording. To clear history, stop the recorder and remove `current.jsonl` and `previous.jsonl` from this directory.
 
-Each segment holds up to 8 MiB of newline-delimited JSON. Rotation replaces the previous segment, keeping at most 16 MiB of log data. At one sample per second, the measured average record size suggests roughly 13–26 hours of history after the first rotation. Actual retention depends on record size and cadence. The viewer reads bounded tails and skips malformed rows. For older data, inspect the files directly. Indexed time-range queries are planned for phase 4.
+Each segment holds up to 8 MiB of newline-delimited JSON. Rotation replaces the previous segment, keeping at most 16 MiB of log data. At one sample per second, the measured average record size suggests roughly 13–26 hours of history after the first rotation. Actual retention depends on record size and cadence. The viewer reads bounded tails and skips malformed rows. For older data, inspect the files directly. The raw files and the SQLite archive have independent retention limits.
 
 The writer requests a data flush about every 30 seconds, on rotation and on the last sample of a finite run. A crash can lose recent data. The reader ignores incomplete final records, and a restarted writer trims an unfinished suffix. This is a diagnostic log, not a durable audit trail.
+
+The additional `history.sqlite` archive keeps one peak row per UTC minute for seven days by default. It is outside the 16 MiB raw log limit. The recorder saves the first reading in each minute, updates about every ten seconds and finalizes at the next minute boundary or finite capture end. An abrupt stop can lose the latest peak update. The archive starts with new samples after upgrading. Existing raw files remain readable. Archive errors go to the service journal and raw recording can continue.
+
+To remove all collected history, stop the service and close the viewer first. In the Blackbox state directory remove the two JSONL files and `history.sqlite` together with any associated `-wal` and `-shm` files. Keep `settings.json` to preserve preferences.
 
 ## Terminal dashboard
 
@@ -131,18 +188,22 @@ blood build --release -o blackbox
 python3 tools/smoke.py
 python3 tools/recorder.py
 python3 tools/dashboard.py
+python3 tools/archive.py
+python3 tools/plugin.py
+# On Omarchy with Quickshell
+tools/test-plugin.sh
 ```
 
-Python 3.11+ is only used for development checks and measurements. The monitor uses Blood’s standard library and first-party TUI stack. The lockfile pins six packages. Terminal handling uses environment and native-call permissions. See [contributing](CONTRIBUTING.md).
+Python 3.11+ is only used for development checks and measurements. The monitor uses Blood’s standard library and first-party TUI stack. The lockfile pins nine packages, including Blood’s SQL and SQLite implementations. The graphical plugin uses Qt Quick and Quickshell. The offscreen GUI test uses a mock service manager and temporary state. Terminal handling uses environment and native-call permissions. See [contributing](CONTRIBUTING.md).
 
 ## Roadmap
 
 1. **Live CLI** — complete initial implementation.
 2. **Interactive dashboard** — complete with keyboard navigation and scrolling graphs.
 3. **Background recorder** — complete with rotation, recovery and a systemd user unit.
-4. Local history and timeline queries.
-5. Native graphical viewer.
-6. Omarchy theme, keybinding and bar integration.
-7. Incident summaries backed by recorded evidence.
+4. **SQLite timeline** — minute peaks and bounded time-range queries.
+5. **Native viewer** — a Qt Quick window hosted by Omarchy.
+6. **Omarchy integration** — tray widget, theme, panel shortcut and service controls.
+7. **Incident summaries** — UTC reports from measured threshold crossings.
 
 Independent experiment, unaffiliated with Omarchy or Blood. [MIT licensed](LICENSE).
