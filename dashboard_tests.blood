@@ -1,0 +1,79 @@
+namespace blackbox
+
+priv fn fixture(n: u64) -> Reading {
+    Reading {
+        time: "2026-01-01T08:45:10Z", elapsed_ms: 1000,
+        cpu_pct: .Some(25), ram_used_kib: 1024, ram_total_kib: 4096,
+        rx_bps: .Some(n), tx_bps: .None, read_bps: .Some(0), write_bps: .None,
+    }
+}
+
+priv fn board() -> Board {
+    let zero = Pair { first: 0, second: 0 }
+    Board {
+        prev: Snapshot { tick: 0, cpu: zero, ram: zero, net: Map.new(), disk: Map.new() },
+        ms: 1000,
+    }
+}
+
+test "dashboard is exclusive with streaming flags" {
+    assert parse(["--dashboard", "--interval", "250"]).is_some()
+    assert parse(["--dashboard", "--count", "2"]).is_none()
+    assert parse(["--json", "--dashboard"]).is_none()
+    assert parse(["--watch", "--dashboard"]).is_none()
+}
+
+test "pause holds a reading until it expires, then follows oldest" {
+    let b = board()
+    record(mut b, fixture(0))
+    assert key(mut b, ' ') == .Redraw
+    for n in 1..CAPACITY { record(mut b, fixture(n)) }
+    assert b.history[index_back(b.next, b.offset)].rx_bps == .Some(0)
+    record(mut b, fixture(CAPACITY))
+    assert b.history.len() == CAPACITY
+    assert b.history[index_back(b.next, b.offset)].rx_bps == .Some(1)
+    assert key(mut b, ' ') == .Redraw
+    assert !b.paused
+    assert b.history[index_back(b.next, b.offset)].rx_bps == .Some(CAPACITY)
+}
+
+test "seek stays bounded and selection wraps" {
+    let b = board()
+    record(mut b, fixture(1))
+    record(mut b, fixture(2))
+    key(mut b, terminal.KEY_LEFT)
+    key(mut b, 'h')
+    assert b.offset == 1 && b.paused
+    key(mut b, terminal.KEY_RIGHT)
+    assert b.offset == 0 && !b.paused
+    key(mut b, 'k')
+    assert b.selected == 5
+    key(mut b, terminal.KEY_DOWN)
+    assert b.selected == 0
+    assert key(mut b, 'q') == .Quit
+}
+
+test "graphs distinguish unavailable, idle, tiny and saturated samples" {
+    assert column(.None, 100, 2, 0) == "×"
+    assert column(.Some(0), 100, 2, 0) == "·"
+    assert column(.Some(1), 100, 2, 0) == "▁"
+    assert column(.Some(50), 100, 2, 8) == " "
+    assert column(.Some(100), 100, 2, 8) == "█"
+}
+
+test "compact view shows selected peak and help, small view requests resize" {
+    let b = board()
+    record(mut b, fixture(2048))
+    record(mut b, fixture(1024))
+    b.selected = 2
+    let app = tui.TestApp.new<u8>(48, 12)
+    app.draw { mut v => draw(b, mut v) }
+    assert app.contains("peak 2 KiB/s")
+    assert app.contains("WRITE")
+    key(mut b, '?')
+    app.draw { mut v => draw(b, mut v) }
+    assert app.contains("KEYBOARD")
+    let tiny = tui.TestApp.new<u8>(30, 8)
+    tiny.draw { mut v => draw(b, mut v) }
+    assert tiny.contains("Resize")
+}

@@ -1,0 +1,161 @@
+namespace blackbox
+
+priv fn label(i: u64) -> str {
+    match i {
+        0 => "CPU  "
+        1 => "RAM  "
+        2 => "RX   "
+        3 => "TX   "
+        4 => "READ "
+        _ => "WRITE"
+    }
+}
+
+priv fn tint(i: u64) -> tui.Color {
+    match i {
+        0 => tui.Color.hex(0x64d9cf)
+        1 => tui.Color.hex(0xc3a6ff)
+        2 => tui.Color.hex(0x79bfff)
+        3 => tui.Color.hex(0x9be1fa)
+        4 => tui.Color.hex(0xffc675)
+        _ => tui.Color.hex(0xff997d)
+    }
+}
+
+priv fn value(r: Reading, i: u64) -> Option<u64> {
+    match i {
+        0 => r.cpu_pct
+        1 => .Some(r.ram_used_kib * 100 / r.ram_total_kib)
+        2 => r.rx_bps
+        3 => r.tx_bps
+        4 => r.read_bps
+        _ => r.write_bps
+    }
+}
+
+priv fn formatted(i: u64, n: Option<u64>) -> str {
+    if i >= 2 { return speed(n) }
+    if n is .Some(x) { "$x%" } else { "-" }
+}
+
+priv fn index_back(next: u64, age: u64) -> u64 {
+    (next + CAPACITY - 1 - age) % CAPACITY
+}
+
+priv fn spaces(n: u64) -> str {
+    let s = ""
+    for _ in 0..n { s.push(" ") }
+    move s
+}
+
+priv fn block(n: u64) -> str {
+    match n {
+        0 => " "
+        1 => "▁"
+        2 => "▂"
+        3 => "▃"
+        4 => "▄"
+        5 => "▅"
+        6 => "▆"
+        7 => "▇"
+        _ => "█"
+    }
+}
+
+// Each column is a sample. Its height is measured in eighths of a cell.
+priv fn column(n: Option<u64>, scale: u64, height: u64, base: u64) -> str {
+    let .Some(x) = n else { return if base == 0 { "×" } else { " " } }
+    if x == 0 { return if base == 0 { "·" } else { " " } }
+    let level = if x > std.u64.MAX / (height * 8) {
+        x / (scale / (height * 8) + 1)
+    } else { x * height * 8 / scale }
+    let units = std.num.max(1, level)
+    if units > base { block(units - base) } else { " " }
+}
+
+priv fn track(b: Board, mut v: tui.View<u8>, i: u64, width: u64, height: u64) {
+    let count = std.num.min(width, b.history.len() - b.offset)
+    let peak: u64 = 0
+    let values: Vec<Option<u64>> = []
+    for j in 0..count {
+        let n = value(b.history[index_back(b.next, b.offset + count - j - 1)], i)
+        if n is .Some(x) { peak = std.num.max(peak, x) }
+        values.push(n)
+    }
+    let scale = if i < 2 { 100 } else { std.num.max(1, peak) }
+    let selected = i == b.selected
+    let mark = if selected { "›" } else { " " }
+    let current = formatted(i, values[count - 1])
+    let pad = spaces(13 - std.num.min(13, current.len()))
+    let title = "$mark ${label(i)}$pad$current"
+    let blank = spaces(20)
+    for row in 0..height {
+        let base = (height - 1 - row) * 8
+        let line = spaces(width - count)
+        for n in values { line.push(column(n, scale, height, base)) }
+        let style = tui.TextOptions { foreground: tint(i), bold: selected }
+        if row == height / 2 {
+            v.text("$title  │$line", style)
+        } else {
+            v.text("$blank  │$line", style)
+        }
+    }
+}
+
+priv fn draw(b: Board, mut v: tui.View<u8>) {
+    let w = v.width().to_u64()
+    let h = v.height().to_u64()
+    v.col(.{ width: .Fill }) { mut v =>
+        if w < 48 || h < 12 {
+            v.text("Resize to 48x12   q quit")
+        } else if b.help {
+            v.text(" BLACKBOX   /   KEYBOARD", .{ bold: true, foreground: tint(0) })
+            v.text(" Space      Pause view / jump to live")
+            v.text(" ← →  h l   Step through the last 240 samples")
+            v.text(" ↑ ↓  k j   Select a metric")
+            v.text(" q          Quit and restore terminal")
+            v.text(" ")
+            v.text(" CPU and RAM use 0–100%. Each I/O graph")
+            v.text(" scales to its own visible peak.")
+            v.text(" · zero    × unavailable    right edge: cursor")
+            v.text(" Paused readings expire as history fills.")
+            v.text(" ? Back", .{ bold: true })
+        } else {
+            let mode = if b.paused { "PAUSED" } else { "LIVE" }
+            let accent = if b.paused { tint(4) } else { tint(0) }
+            v.text(" BLACKBOX    $mode    ${b.ms} ms    ${b.history.len()}/240", .{ foreground: accent, bold: true })
+            if b.failed {
+                v.text(" Cannot read /proc. Retrying…")
+            } else if b.history.is_empty() {
+                v.text(" Sampling…")
+            } else {
+                let r = b.history[index_back(b.next, b.offset)]
+                let stamp = r.time[11..19]
+                let age = if b.offset == 0 { "now" } else { "-${b.offset}" }
+                let mem = "${r.ram_used_kib / 1024}/${r.ram_total_kib / 1024} MiB"
+                v.text(" $stamp UTC   $age   RAM $mem", .{ dim: true })
+                let stride = std.num.min(7, (h - 6) / 6)
+                let height = if stride > 1 { stride - 1 } else { 1 }
+                let width = std.num.min(CAPACITY, w - 25)
+                if h >= 14 { v.text(" ") }
+                for i in 0..6 {
+                    track(b, mut v, i, width, height)
+                    if stride > 1 && i < 5 { v.text(" ") }
+                }
+                if h >= 14 { v.text(" ") }
+                let peak: u64 = 0
+                let seen: u64 = 0
+                let count = std.num.min(width, b.history.len() - b.offset)
+                for age in b.offset..(b.offset + count) {
+                    if value(b.history[index_back(b.next, age)], b.selected) is .Some(x) {
+                        peak = std.num.max(peak, x)
+                        seen += 1
+                    }
+                }
+                let high = if seen > 0 { formatted(b.selected, .Some(peak)) } else { "-" }
+                v.text(" ${label(b.selected)}   peak $high   / $count samples", .{ foreground: tint(b.selected) })
+            }
+            v.text(" ↑↓ select  ←→ seek  Space pause/live  ?  q quit", .{ bold: true })
+        }
+    }
+}

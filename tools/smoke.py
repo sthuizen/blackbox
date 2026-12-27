@@ -10,6 +10,7 @@ def run(*args, code=0):
     return p.stdout
 
 assert "Usage: blackbox" in run("--help")
+assert not run("--dashboard", code=2)
 assert not run("--count", "0", code=2)
 assert not run("--interval", "bad", code=2)
 text = run("--interval", "100")

@@ -21,8 +21,10 @@ jobs:
       - name: Verify
         run: |
           blood --version
+          blood pkg fetch
           blood test
           blood check
           blood lint
           blood build --release -o blackbox
           python3 tools/smoke.py
+          timeout 30 python3 tools/dashboard.py

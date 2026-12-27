@@ -1,9 +1,9 @@
 namespace blackbox
 
-priv const HELP: str = "Blackbox 0.1.0  |  Linux system monitor\n\nUsage: blackbox [--json] [--interval MS] [--count N | --watch]\n\n  --interval MS   Sample every 100 to 60000 ms (default 1000)\n  --count N       Print N samples (default 1)\n  --watch         Stream until Ctrl+C\n  --json          Emit one JSON object per line\n  -h, --help      Show this help\n"
+priv const HELP: str = "Blackbox 0.2.0  |  Linux system monitor\n\nUsage: blackbox [--json] [--interval MS] [--count N | --watch | --dashboard]\n\n  --interval MS   Sample every 100 to 60000 ms (default 1000)\n  --count N       Print N samples (default 1)\n  --dashboard     Interactive terminal graphs (no --json)\n  --watch         Stream until Ctrl+C\n  --json          Emit one JSON object per line\n  -h, --help      Show this help\n"
 
 @derive(Copy)
-priv struct Config { ms: u64 = 1000, count: u64 = 1, json: bool = false }
+priv struct Config { ms: u64 = 1000, count: u64 = 1, json: bool = false, dashboard: bool = false }
 
 priv fn parse(args: Vec<str>) -> Option<Config> {
     let cfg = Config {}
@@ -14,6 +14,9 @@ priv fn parse(args: Vec<str>) -> Option<Config> {
         i += 1
         if flag == "--json" {
             cfg.json = true
+        } else if flag == "--dashboard" && !limit {
+            cfg.dashboard = true
+            limit = true
         } else if flag == "--watch" && !limit {
             cfg.count = 0
             limit = true
@@ -28,6 +31,7 @@ priv fn parse(args: Vec<str>) -> Option<Config> {
             i += 1
         } else { return .None }
     }
+    if cfg.dashboard && cfg.json { return .None }
     .Some(cfg)
 }
 
@@ -93,6 +97,15 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.En
     let .Some(cfg) = parse(args) else {
         std.sys.Stdio.eprintln("Invalid arguments. See blackbox --help")
         return 2
+    }
+    if cfg.dashboard {
+        if !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) {
+            std.sys.Stdio.eprintln("Blackbox dashboard requires an interactive terminal")
+            return 2
+        }
+        provide { std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+            return dashboard(cfg.ms)
+        }
     }
     let prev = sample()
     let left = cfg.count
