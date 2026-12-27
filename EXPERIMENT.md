@@ -17,3 +17,25 @@ Can an AI coding agent develop a useful Linux desktop tool in a young language, 
 ### Reproduce
 
 Run `python3 tools/measure.py` from the project root. It runs the tests twice, checks and lints, builds twice, then runs each output mode for 30 readings at the default one-second interval with output discarded. It overwrites the local blackbox executable. Preserve the compiler output to distinguish executed and cached tests.
+
+### Baseline · 2026-12-27
+
+The [first clean CI run](https://github.com/sthuizen/blackbox/actions/runs/52178951159) executed all nine tests on Ubuntu. No test was cached. Type checks, lint and a real CLI smoke test passed. On Omarchy, the local repeated runs each executed one test and reused eight results. Cached test totals alone would have hidden that difference.
+
+| Local operation | Wall time |
+| --- | ---: |
+| Test, two consecutive runs | 832 ms / 826 ms |
+| Check | 393 ms |
+| Lint | 69 ms |
+| Release build, unchanged source | 22 ms / 21 ms |
+
+An earlier first release build took 1.363 s with the development cache already populated. The executable was 530,904 bytes. These are individual observations, not cold-build estimates.
+
+| Mode | Wall | Process CPU time | One core | Sampled peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Text | 30.084 s | 9.17 ms | 0.030% | 2540 KiB |
+| JSON | 30.091 s | 10.51 ms | 0.035% | 2576 KiB |
+
+The parent samples VmHWM every 100 ms, so wall time includes up to roughly one polling interval of exit detection delay. Very short peaks before the first or after the last poll can be missed. CPU time includes process launch. Terminal rendering is excluded.
+
+Both modes were below the proposed 0.5% CPU and 50 MB memory budgets in this short test. These numbers cover four aggregate metrics only. They cannot predict the cost of recording history, tracking processes or rendering a dashboard. Repeat both modes at each milestone. For phase 2, measure the dashboard separately and check input latency under load.
