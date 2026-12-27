@@ -1,0 +1,80 @@
+namespace blackbox
+
+priv fn reader(dir: str, ms: u64) -> Board {
+    let zero = Pair { first: 0, second: 0 }
+    Board {
+        prev: Snapshot { tick: 0, cpu: zero, ram: zero, net: Map.new(), disk: Map.new() },
+        source: dir.clone(), ms,
+    }
+}
+
+priv fn valid(r: Reading) -> bool {
+    if r.time.len() < 20 || r.time.len() > 35 || !r.time.ends_with("Z") { return false }
+    if (try std.time.parse_rfc3339(r.time)).is_err() { return false }
+    if r.ram_total_kib == 0 || r.ram_used_kib > r.ram_total_kib || r.ram_total_kib > std.u64.MAX / 100 { return false }
+    if r.cpu_pct is .Some(p) { return p <= 100 }
+    true
+}
+
+// Only ingest complete records. Leave the cursor before any partial write.
+priv fn ingest(mut b: Board, text: str, clipped: bool) -> u64 {
+    let last = std.text.rfind(text, "\n") ?? text.len()
+    if last == text.len() { return 0 }
+    let skip = clipped
+    for line in text[0..last].lines() {
+        if skip { skip = false; continue }
+        if line.is_empty() || line.len() > 512 { continue }
+        if (try std.json.decode<Reading>(line)) is .Ok(r) {
+            if valid(r) { record(mut b, move r) }
+        }
+    }
+    last + 1
+}
+
+priv fn read_segment(mut b: Board, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let st = std.sys.Fs.stat_fd(fd)?
+    if st.kind != .File { fail std.sys.IoError { kind: .Invalid, path: path.clone() } }
+    let offset = if b.inode == st.inode && b.position <= st.len { b.position } else { 0 }
+    let n = std.num.min(WINDOW, st.len - offset)
+    let start = st.len - n
+    let buf = std.bytes.Bytes.new()
+    if n > 0 {
+        let _ = std.sys.Fs.read_at(fd, start, n, mut buf)?
+    }
+    let consumed = ingest(mut b, buf.to_str() ?? "", start > offset)
+    b.inode = st.inode
+    b.position = start + consumed
+}
+
+priv fn follow(mut b: Board) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "${b.source}/current.jsonl"
+    let previous = "${b.source}/previous.jsonl"
+    if !std.sys.Fs.exists(path)? {
+        if !std.sys.Fs.exists(previous)? { return false }
+        read_segment(mut b, previous)?
+        return true
+    }
+    let st = std.sys.Fs.stat(path)?
+    if st.inode != b.inode && st.len < WINDOW && std.sys.Fs.exists(previous)? {
+        read_segment(mut b, previous)?
+    }
+    read_segment(mut b, path)?
+    true
+}
+
+priv fn recent(dir: str, cfg: Config) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let b = reader(dir, cfg.ms)
+    if !(follow(mut b) ?? false) || b.history.is_empty() {
+        std.sys.Stdio.eprintln("No readable recordings. Start blackbox --record first.")
+        return 1
+    }
+    let count = std.num.min(b.history.len(), cfg.count)
+    for i in 0..count {
+        let r = b.history[index_back(b.next, count - i - 1)]
+        let line = if cfg.json { std.json.encode(r) } else { render(r) }
+        std.sys.Stdio.write_out("$line\n")?
+    }
+    0
+}

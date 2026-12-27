@@ -1,6 +1,6 @@
 Package {
     name: "blackbox"
-    version: "0.2.0"
+    version: "0.3.0"
     entry: "blackbox.main"
     ffi: Ffi {}
     deps: [Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }]

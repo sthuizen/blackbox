@@ -1,0 +1,17 @@
+[Unit]
+Description=Blackbox aggregate system recorder
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/blackbox --record
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=2 3
+UMask=0077
+NoNewPrivileges=yes
+Nice=10
+
+[Install]
+WantedBy=default.target

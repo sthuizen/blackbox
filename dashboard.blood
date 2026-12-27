@@ -4,6 +4,9 @@ priv const CAPACITY: u64 = 240
 
 priv struct Board {
     prev: Snapshot,
+    source: str = "",
+    inode: u64 = 0,
+    position: u64 = 0,
     ms: u64,
     history: Vec<Reading> = [],
     next: u64 = 0,
@@ -26,6 +29,11 @@ priv fn record(mut b: Board, move r: Reading) {
 
 priv fn refresh(mut b: Board) needs { std.sys.Fs, std.sys.Clock } {
     if std.sys.Clock.now() - b.prev.tick < b.ms * 1000000 { return }
+    if !b.source.is_empty() {
+        b.prev.tick = std.sys.Clock.now()
+        b.failed = !(follow(mut b) ?? false)
+        return
+    }
     let cur = sample()
     b.failed = cur.cpu.first == 0 || cur.ram.second == 0
     if !b.failed && b.prev.cpu.first > 0 {
@@ -56,14 +64,15 @@ priv fn key(mut b: Board, code: u32) -> tui.Action {
     .Redraw
 }
 
-priv fn dashboard(ms: u64) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+priv fn dashboard(ms: u64, dir: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
     let cfg = tui.RunConfig { mouse: false, probes: false, tick_ms: ms, title: "Blackbox" }
     let rt = tui.Runtime.new<u8>(80, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), cfg)
     let wake = terminal.WakeChannel.open()
     defer terminal.WakeChannel.close(move wake)
     let inbox = std.sync.Channel.new<u8>(16)
     defer std.sync.Channel.release(inbox)
-    let state = Board { prev: sample(), ms }
+    let state = if dir.is_empty() { Board { prev: sample(), ms } } else { reader(dir, ms) }
+    if !dir.is_empty() { refresh(mut state) }
     let status = tui.run(
         mut rt, mut state, cfg, wake, inbox,
         { mut s, mut v =>

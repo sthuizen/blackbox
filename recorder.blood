@@ -1,0 +1,104 @@
+namespace blackbox
+
+priv const SEGMENT: u64 = 8388608
+priv const WINDOW: u64 = 131072
+
+priv fn state_dir() -> str needs { std.sys.Env } {
+    let base = std.os.env("XDG_STATE_HOME") ?? ""
+    if base.starts_with("/") { return "$base/blackbox" }
+    let home = std.os.env("HOME") ?? ""
+    if home.starts_with("/") { return "$home/.local/state/blackbox" }
+    ""
+}
+
+priv fn private_file(path: str) -> std.os.Fd from {} needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNoFollow, 384)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    let st = std.sys.Fs.stat_fd(fd)?
+    if st.kind != .File || st.nlink > 1 || (st.mode & 63) != 0 {
+        fail std.sys.IoError { kind: .Denied, path: path.clone() }
+    }
+    move fd
+}
+
+// A newline commits a record. A killed writer can leave an incomplete suffix.
+priv fn repair(fd: std.os.Fd) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let size = std.sys.Fs.size(fd)?
+    if size == 0 { return }
+    let n = std.num.min(size, WINDOW)
+    let buf = std.bytes.Bytes.new()
+    if std.sys.Fs.read_at(fd, size - n, n, mut buf)? != n {
+        fail std.sys.IoError { kind: .UnexpectedEof, path: "current.jsonl" }
+    }
+    if std.bytes.rfind_byte(buf.view_of(), 10) is .Some(last) {
+        if last + 1 < n { std.sys.Fs.truncate(fd, size - n + last + 1)? }
+    } else if size <= 512 {
+        std.sys.Fs.truncate(fd, 0)?
+    } else {
+        fail std.sys.IoError { kind: .Invalid, path: "current.jsonl" }
+    }
+}
+
+priv fn append_line(dir: str, line: str, flush: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "$dir/current.jsonl"
+    let fd = private_file(path)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = std.sys.Fs.size(fd)?
+    if size > SEGMENT - line.len() {
+        std.sys.Fs.sync(fd, .Ordered)?
+        std.sys.Fs.rename(path, "$dir/previous.jsonl")?
+        let fresh = private_file(path)?
+        defer std.sys.Fs.close_quiet(move fresh)
+        std.sys.Fs.write_all(fresh, line)?
+        std.sys.Fs.sync(fresh, .Ordered)?
+    } else {
+        if std.sys.Fs.write_at(fd, size, line)? != line.len() {
+            fail std.sys.IoError { kind: .UnexpectedEof, path: path.clone() }
+        }
+        if flush { std.sys.Fs.sync(fd, .Ordered)? }
+    }
+}
+
+priv fn recover(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = private_file("$dir/current.jsonl")?
+    defer std.sys.Fs.close_quiet(move fd)
+    repair(fd)?
+}
+
+priv fn recorder(dir: str, cfg: Config) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(dir) ?? dir)?
+    if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 448)? }
+    let st = std.sys.Fs.stat(dir)?
+    if st.kind != .Dir || (st.mode & 63) != 0 {
+        std.sys.Stdio.eprintln("Blackbox needs a private state directory (0700)")
+        return 1
+    }
+    let lock = private_file("$dir/writer.lock")?
+    defer std.sys.Fs.close_quiet(move lock)
+    std.sys.Fs.lock(lock, .ExclusiveNonBlocking) catch {
+        std.sys.IoError { kind: .WouldBlock, .. } => {
+            std.sys.Stdio.eprintln("A Blackbox recorder is already running")
+            return 3
+        }
+        _ => ?
+    }
+    recover(dir)?
+    let prev = sample()
+    let synced = prev.tick
+    let left = cfg.count
+    loop {
+        std.time.sleep(std.time.millis(cfg.ms.to_i64()))
+        let cur = sample()
+        if cur.cpu.first == 0 || prev.cpu.first == 0 || cur.ram.second == 0 {
+            std.sys.Stdio.eprintln("Blackbox could not sample /proc")
+            return 1
+        }
+        let line = std.json.encode(reading(prev, cur))
+        let flush = left == 1 || cur.tick - synced >= 30000000000
+        append_line(dir, "$line\n", flush)?
+        if flush { synced = cur.tick }
+        if left == 1 { return 0 }
+        if left > 1 { left -= 1 }
+        prev = move cur
+    }
+}

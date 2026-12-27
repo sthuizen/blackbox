@@ -121,19 +121,26 @@ priv fn draw(b: Board, mut v: tui.View<u8>) {
             v.text(" Paused readings expire as history fills.")
             v.text(" ? Back", .{ bold: true })
         } else {
-            let mode = if b.paused { "PAUSED" } else { "LIVE" }
+            let mode = if b.paused { "PAUSED" } else if !b.source.is_empty() { "SAVED" } else { "LIVE" }
             let accent = if b.paused { tint(4) } else { tint(0) }
             v.text(" BLACKBOX    $mode    ${b.ms} ms    ${b.history.len()}/240", .{ foreground: accent, bold: true })
-            if b.failed {
+            if !b.source.is_empty() && (b.failed || b.history.is_empty()) {
+                v.text(" Waiting for recorder data…")
+            } else if b.failed {
                 v.text(" Cannot read /proc. Retrying…")
             } else if b.history.is_empty() {
                 v.text(" Sampling…")
             } else {
                 let r = b.history[index_back(b.next, b.offset)]
                 let stamp = r.time[11..19]
-                let age = if b.offset == 0 { "now" } else { "-${b.offset}" }
+                let age = if b.offset == 0 { if b.source.is_empty() { "now" } else { "last" } } else { "-${b.offset}" }
                 let mem = "${r.ram_used_kib / 1024}/${r.ram_total_kib / 1024} MiB"
-                v.text(" $stamp UTC   $age   RAM $mem", .{ dim: true })
+                if b.source.is_empty() {
+                    v.text(" $stamp UTC   $age   RAM $mem", .{ dim: true })
+                } else {
+                    let date = r.time[0..10]
+                    v.text(" $date  $stamp UTC   $age", .{ dim: true })
+                }
                 let stride = std.num.min(7, (h - 6) / 6)
                 let height = if stride > 1 { stride - 1 } else { 1 }
                 let width = std.num.min(CAPACITY, w - 25)

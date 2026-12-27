@@ -1,0 +1,46 @@
+namespace blackbox
+
+test "recording defaults to indefinite and rejects competing modes" {
+    let cfg = parse(["--record"]).unwrap_or(Config {})
+    assert cfg.writer && cfg.count == 0
+    assert parse(["--record", "--json"]).is_none()
+    assert parse(["--recorded", "--record"]).is_none()
+    assert parse(["--watch", "--record"]).is_none()
+    assert parse(["--recorded", "--count", "241"]).is_none()
+    assert parse(["--recorded", "--dashboard"]).is_some()
+}
+
+test "reader ignores clipped, malformed and unfinished lines" {
+    let b = reader("/test", 1000)
+    let row = std.json.encode(fixture(7))
+    let text = "$row\nbroken\n$row\n"
+    assert ingest(mut b, "$text$row", true) == text.len()
+    assert b.history.len() == 1
+    assert ingest(mut b, row, false) == 0
+    assert ingest(mut b, "$row\n", false) == row.len() + 1
+    assert b.history.len() == 2
+}
+
+test "invalid saved values cannot reach graphs" {
+    let r = fixture(0)
+    assert valid(r)
+    r.ram_total_kib = 0
+    assert !valid(r)
+    r.ram_total_kib = 2048
+    r.cpu_pct = .Some(101)
+    assert !valid(r)
+    r.cpu_pct = .None
+    r.time = "short"
+    assert !valid(r)
+}
+
+test "the history window keeps the newest readings in order" {
+    let b = reader("/test", 1000)
+    for n in 0..245 {
+        let row = std.json.encode(fixture(n))
+        let _ = ingest(mut b, "$row\n", false)
+    }
+    assert b.history.len() == CAPACITY
+    assert b.history[index_back(b.next, 0)].rx_bps == .Some(244)
+    assert b.history[index_back(b.next, 239)].rx_bps == .Some(5)
+}

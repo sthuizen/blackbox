@@ -1,9 +1,9 @@
 namespace blackbox
 
-priv const HELP: str = "Blackbox 0.2.0  |  Linux system monitor\n\nUsage: blackbox [--json] [--interval MS] [--count N | --watch | --dashboard]\n\n  --interval MS   Sample every 100 to 60000 ms (default 1000)\n  --count N       Print N samples (default 1)\n  --dashboard     Interactive terminal graphs (no --json)\n  --watch         Stream until Ctrl+C\n  --json          Emit one JSON object per line\n  -h, --help      Show this help\n"
+priv const HELP: str = "Blackbox 0.3.0  |  Linux system monitor\n\nUsage: blackbox --record [--interval MS] [--count N]\n       blackbox --recorded [--json] [--count 1..240]\n       blackbox --recorded --dashboard [--interval MS]\n       blackbox [--json] [--interval MS] [--count N | --watch | --dashboard]\n\n  --record       Write rotating JSONL until stopped (or N samples)\n  --recorded     Read latest samples or follow in dashboard\n  --interval MS   Sample every 100 to 60000 ms (default 1000)\n  --count N       Print N samples (default 1)\n  --dashboard     Interactive terminal graphs (no --json)\n  --watch         Stream until Ctrl+C\n  --json          Emit one JSON object per line\n  -h, --help      Show this help\n"
 
 @derive(Copy)
-priv struct Config { ms: u64 = 1000, count: u64 = 1, json: bool = false, dashboard: bool = false }
+priv struct Config { ms: u64 = 1000, count: u64 = 1, json: bool = false, dashboard: bool = false, writer: bool = false, saved: bool = false }
 
 priv fn parse(args: Vec<str>) -> Option<Config> {
     let cfg = Config {}
@@ -12,7 +12,11 @@ priv fn parse(args: Vec<str>) -> Option<Config> {
     while i < args.len() {
         let flag = args[i].clone()
         i += 1
-        if flag == "--json" {
+        if flag == "--record" && !cfg.writer {
+            cfg.writer = true
+        } else if flag == "--recorded" && !cfg.saved {
+            cfg.saved = true
+        } else if flag == "--json" {
             cfg.json = true
         } else if flag == "--dashboard" && !limit {
             cfg.dashboard = true
@@ -32,6 +36,11 @@ priv fn parse(args: Vec<str>) -> Option<Config> {
         } else { return .None }
     }
     if cfg.dashboard && cfg.json { return .None }
+    if cfg.writer {
+        if cfg.saved || cfg.dashboard || cfg.json || cfg.count == 0 { return .None }
+        if !limit { cfg.count = 0 }
+    }
+    if cfg.saved && (cfg.count == 0 || cfg.count > CAPACITY || (!cfg.dashboard && args.contains("--interval"))) { return .None }
     .Some(cfg)
 }
 
@@ -98,15 +107,29 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.En
         std.sys.Stdio.eprintln("Invalid arguments. See blackbox --help")
         return 2
     }
+    let dir = if cfg.writer || cfg.saved { state_dir() } else { "" }
+    if (cfg.writer || cfg.saved) && dir.is_empty() {
+        std.sys.Stdio.eprintln("Set XDG_STATE_HOME or HOME to an absolute path")
+        return 1
+    }
+    if cfg.writer {
+        return try { recorder(dir, cfg)? } catch {
+            std.sys.IoError { path, .. } => {
+                std.sys.Stdio.eprintln("Cannot record to $path. Check permissions and free space.")
+                1
+            }
+        }
+    }
     if cfg.dashboard {
         if !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) {
             std.sys.Stdio.eprintln("Blackbox dashboard requires an interactive terminal")
             return 2
         }
         provide { std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
-            return dashboard(cfg.ms)
+            return dashboard(cfg.ms, dir)
         }
     }
+    if cfg.saved { return recent(dir, cfg)? }
     let prev = sample()
     let left = cfg.count
     loop {
