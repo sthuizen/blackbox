@@ -1,0 +1,73 @@
+import QtQuick
+import Quickshell
+import qs.Commons
+
+ShellRoot {
+    id: test
+    property var panel
+    property var frame
+    property int step: 0
+    property int retries: 0
+    function find(item, name) {
+        if (item.objectName === name) return item
+        for (let child of item.children) {
+            let found = find(child, name)
+            if (found) return found
+        }
+        return null
+    }
+    function ready(ok) {
+        if (ok) { retries = 0; step++; return true }
+        if (++retries > 18) { console.log("TEST FAILED",step); Qt.quit() }
+        return false
+    }
+    Component.onCompleted: {
+        let base = Quickshell.env("BB_ROOT")
+        let c = Qt.createComponent("file://" + base + "/plugin/sthuizen.blackbox/Viewer.qml")
+        if (c.status !== Component.Ready) { console.log("TEST FAILED",c.errorString()); Qt.quit(); return }
+        panel = c.createObject(test, {exe:base+"/blackbox", systemctl:Quickshell.env("BB_TEMP")+"/systemctl"})
+        panel.open("{}")
+        frame = panel.data.find(c=>c.title === "Blackbox").contentItem
+    }
+    Timer {
+        running: true
+        repeat: true
+        interval: 150
+        onTriggered: {
+            let p=test.panel
+            let button=name=>test.find(test.frame,name)
+            switch(test.step) {
+                case 0:
+                    if (test.ready(p.loaded && p.points.length > 0)) button("run").clicked()
+                    break
+                case 1:
+                    if (test.ready(p.activeUnit)) button("incidents").clicked()
+                    break
+                case 2:
+                    if (test.ready(p.summary.includes("flagged minutes") && button("report").textFormat===TextEdit.PlainText)) button("settings").clicked()
+                    break
+                case 3:
+                    if (test.ready(p.tab===2)) button("login").toggled()
+                    break
+                case 4:
+                    if (test.ready(p.atLogin)) {
+                        button("interval").value=1500
+                        button("save").clicked()
+                    }
+                    break
+                case 5:
+                    if (test.ready(p.note==="saved")) button("login").toggled()
+                    break
+                case 6:
+                    if (test.ready(!p.atLogin)) button("run").clicked()
+                    break
+                case 7:
+                    if (test.ready(!p.activeUnit)) {
+                        if (p.clean([{minute:1,cpu:"<img>"}]).length !== 0) console.log("TEST FAILED input")
+                        else console.log("TEST PASSED")
+                        Qt.quit()
+                    }
+            }
+        }
+    }
+}

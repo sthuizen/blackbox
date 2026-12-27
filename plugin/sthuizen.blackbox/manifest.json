@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "sthuizen.blackbox",
+  "name": "Blackbox",
+  "version": "0.4.0",
+  "author": "sthuizen",
+  "license": "MIT",
+  "description": "View Blackbox system history, inspect incidents and control recording.",
+  "kinds": ["bar-widget", "panel"],
+  "entryPoints": {"barWidget": "BarWidget.qml", "panel": "Viewer.qml"},
+  "barWidget": {
+    "displayName": "Blackbox",
+    "description": "Open the Blackbox timeline and recorder controls.",
+    "category": "System", "allowMultiple": false, "defaultSection": "right"
+  }
+}

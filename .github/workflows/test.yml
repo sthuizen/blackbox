@@ -29,4 +29,5 @@ jobs:
           python3 tools/smoke.py
           python3 tools/recorder.py
           python3 tools/archive.py
+          python3 tools/plugin.py
           timeout 30 python3 tools/dashboard.py

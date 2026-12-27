@@ -1,0 +1,21 @@
+{
+  "runningTip": "Blackbox · Recording · Right-click for live terminal",
+  "idleTip": "Blackbox · Stopped · Right-click for live terminal",
+  "active": "Recording", "stopped": "Stopped", "failed": "Recorder failed",
+  "start": "Start recording", "stop": "Stop recording", "save": "Save settings",
+  "saved": "Settings saved", "error": "Action failed. Check the Blackbox service and installation.",
+  "timeline": "Timeline", "incidents": "Incidents", "settings": "Settings",
+  "empty": "No samples in this window", "ready": "Start recording to build local history.",
+  "previous": "Earlier", "next": "Later", "now": "Now", "login": "Start at login",
+  "interval": "Sampling interval (ms)", "days": "History retention (days)",
+  "threshold": "CPU, RAM and GPU alert threshold (%)",
+  "privacy": "Only aggregate metrics stay on this device. Shortening retention removes older minutes on the next archive write.",
+  "peak": "Peak", "close": "Close", "copy": "Copy report", "copied": "Copied",
+  "window": "Window", "sensors": "GPU, temperature and battery power depend on available sensors.",
+  "held": "Selection paused. Click to resume.",
+  "hint": "Move over the chart to inspect a minute. Click to hold.",
+  "evidence": "Threshold crossings highlight busy minutes. They cannot establish what caused a slowdown.",
+  "archive": "Each point shows the peak for its time bucket. Gaps mean no recorded samples.",
+  "unavailable": "No archive yet, or the archive is unavailable.",
+  "refresh": "Refresh", "live": "Live terminal", "cpu": "CPU", "ram": "RAM", "gpu": "GPU", "temp": "CPU temp", "power": "Battery", "rx": "Receive", "tx": "Send", "rd": "Read", "wr": "Write"
+}
