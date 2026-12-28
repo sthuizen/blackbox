@@ -1,0 +1,30 @@
+namespace blackbox
+
+test "history counts each minute once and keeps independent maxima" {
+    let app = AppHistory { name: "example" }
+    let r = TaskRow { name: "example", pid: 1, cpu_bp: -1, rss_kib: 900 }
+    add_app(mut app, r, 100, 100)
+    assert app.points[0].cpu_minute == -1
+    r.cpu_bp = 50
+    r.rss_kib = 300
+    add_app(mut app, r, 100, 100)
+    r.pid = 2
+    r.cpu_bp = 200
+    add_app(mut app, r, 101, 100)
+    assert app.seen == 2 && app.points.len() == 1
+    assert app.points[0].cpu_minute == 101 && app.points[0].rss_minute == 100
+    assert app.cpu_bp == 200 && app.rss_kib == 900
+    add_app(mut app, r, 106, 106)
+    assert app.points.len() == 2 && app.points[1].minute == 106
+}
+
+test "invalid or anonymous identities have no shared application history" {
+    assert !app_name("unknown")
+    assert !app_name("../app")
+    assert !app_name("<img>")
+    assert !app_name("")
+    assert app_name("app-name.2")
+    let m: Map<str, AppHistory> = Map.new()
+    collect_apps(mut m, LeaderSlot { slot: 42, data: "[{}]" }, 10, 1)
+    assert m.len() == 0
+}

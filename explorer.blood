@@ -1,0 +1,104 @@
+namespace blackbox
+
+@derive(sql.Row)
+priv struct LeaderSlot { slot: i64, data: str }
+
+@derive(std.Json, Copy)
+priv struct AppPoint {
+    minute: i64, cpu_bp: i64 = -1, rss_kib: u64 = 0,
+    cpu_minute: i64 = -1, rss_minute: i64 = -1,
+}
+
+@derive(std.Json)
+priv struct AppHistory {
+    name: str, seen: u64 = 0, last: i64 = -1,
+    cpu_bp: i64 = -1, rss_kib: u64 = 0, points: Vec<AppPoint> = [],
+}
+
+priv fn app_name(name: str) -> bool {
+    name != "unknown" && name != "." && name != ".." && !name.contains("/") && safe_exe("/$name") == name
+}
+
+// Frames may overlap and several PIDs can have the same executable.
+// Keep maxima, never add two snapshots or treat missing CPU as zero.
+priv fn add_app(mut app: AppHistory, row: TaskRow, minute: i64, bucket: i64) {
+    if app.last != minute { app.seen += 1; app.last = minute }
+    app.cpu_bp = std.num.max(app.cpu_bp, row.cpu_bp)
+    app.rss_kib = std.num.max(app.rss_kib, row.rss_kib)
+    let n = app.points.len()
+    if n == 0 || app.points[n-1].minute != bucket {
+        app.points.push(AppPoint { minute: bucket })
+    }
+    let i = app.points.len() - 1
+    if row.cpu_bp >= 0 && row.cpu_bp >= app.points[i].cpu_bp {
+        app.points[i].cpu_bp = row.cpu_bp
+        app.points[i].cpu_minute = minute
+    }
+    if row.rss_kib >= app.points[i].rss_kib {
+        app.points[i].rss_kib = row.rss_kib
+        app.points[i].rss_minute = minute
+    }
+}
+
+priv fn collect_apps(mut apps: Map<str, AppHistory>, frame: LeaderSlot, first: i64, step: i64) {
+    if frame.data.len() > 2048 { return }
+    let rows = std.json.decode<Vec<TaskRow>>(frame.data) ?? []
+    if rows.len() > 5 { return }
+    let minute = frame.slot / 2
+    let bucket = first + (minute - first) / step * step
+    for row in rows {
+        if !app_name(row.name) || row.pid == 0 || row.cpu_bp < -1 || row.cpu_bp > 10000 || row.rss_kib > 9007199254740991 { continue }
+        let app = apps.remove(row.name) ?? AppHistory { name: row.name.clone() }
+        add_app(mut app, row, minute, bucket)
+        apps.insert(row.name.clone(), move app)
+    }
+}
+
+priv fn app_query(dir: str, first: i64, last: i64, step: i64, pinned: str, other: str) -> Vec<AppHistory> needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
+    let apps: Map<str, AppHistory> = Map.new()
+    provide { sql.sqlite.Open("$dir/processes.sqlite", .{}) } {
+        let cursor = first * 2
+        while cursor <= last * 2 + 1 {
+            let end = std.num.min(cursor + 511, last * 2 + 1)
+            let frames = sql.query_as<LeaderSlot>("SELECT slot,data FROM leaders WHERE slot BETWEEN ? AND ? AND length(data)<=2048 ORDER BY slot", [sql.int(cursor),sql.int(end)])?
+            for frame in frames { collect_apps(mut apps, frame, first, step) }
+            cursor = end + 1
+        }
+    }
+    let names = apps.keys_view().to_vec()
+    let result: Vec<AppHistory> = []
+    for name in names {
+        if apps.remove(name) is .Some(app) { result.push(move app) }
+    }
+    result.sort_by { a,b =>
+        let x = if a.name == pinned { 10082 } else if a.name == other { 10081 } else { a.seen }
+        let y = if b.name == pinned { 10082 } else if b.name == other { 10081 } else { b.seen }
+        if x > y || (x == y && a.name < b.name) { .Less } else if x == y && a.name == b.name { .Equal } else { .Greater }
+    }
+    if result.len() > 24 { return result.slice(0,24) }
+    move result
+}
+
+priv fn explore(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let minutes = number(args, 1)
+    let offset = if args.len() > 2 { std.num.parse_u64(args[2]) ?? std.u64.MAX } else { 0 }
+    if args.len() > 5 || minutes < 1 || minutes > 10080 || offset > 10080 - minutes { return 2 }
+    let pinned = if args.len() > 3 { args[3].clone() } else { "" }
+    let other = if args.len() > 4 { args[4].clone() } else { "" }
+    if (args.len() > 3 && !app_name(pinned)) || (args.len() > 4 && (!app_name(other) || pinned == other)) { return 2 }
+    let dir = state_dir()
+    if dir.is_empty() { return 1 }
+    let last = now_minute() - offset.to_i64()
+    let first = last - minutes.to_i64() + 1
+    let step = ((minutes + 179) / 180).to_i64()
+    let apps: Vec<AppHistory> = []
+    if std.sys.Fs.exists("$dir/processes.sqlite")? {
+        let .Ok(rows) = try app_query(dir, first, last, step, pinned, other) else {
+            std.sys.Stdio.eprintln("Cannot read process history")
+            return 1
+        }
+        apps = move rows
+    }
+    std.sys.Stdio.write_out("{\"first\":$first,\"last\":$last,\"step\":$step,\"apps\":${std.json.encode(apps)}}\n")?
+    0
+}

@@ -29,6 +29,7 @@ jobs:
           python3 tools/smoke.py
           python3 tools/recorder.py
           python3 tools/processes.py
+          python3 tools/explorer.py
           python3 tools/stability.py
           python3 tools/archive.py
           python3 tools/alerts.py
