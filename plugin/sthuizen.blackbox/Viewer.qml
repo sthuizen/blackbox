@@ -134,6 +134,7 @@ Item {
     function open(payload) {
         window.visible = true
         if (tab === 5) crashPage.refresh()
+        if (tab === 7) bootPage.refresh()
         note = ""
         settings.running = true
         alertsReady = false
@@ -146,6 +147,7 @@ Item {
         if (!window.visible) return
         status.running = true
         trackingMode("")
+        if (tab === 7) return
         if (tab === 6) { hardwarePage.refresh(); return }
         if (tab === 5) return
         if (tab === 4) { eventList.running = true; return }
@@ -347,7 +349,7 @@ Item {
         minimumSize: Qt.size(420,360)
         onVisibleChanged: if (!visible) { crashPage.confirm = false; if (root.shell) root.shell.hide("sthuizen.blackbox") }
         Shortcut { sequence: "Escape"; onActivated: root.close() }
-        Shortcut { sequence: "Ctrl+R"; onActivated: root.refresh() }
+        Shortcut { sequence: "Ctrl+R"; onActivated: root.tab === 7 ? bootPage.refresh() : root.refresh() }
         Rectangle {
             anchors.fill: parent
             color: root.paper
@@ -375,11 +377,12 @@ Item {
                 RowLayout {
                     spacing: 6
                     Repeater {
-                        model: ["timeline","incidents","settings","processes","alerts","crashes","hardware"]
+                        model: ["timeline","incidents","settings","processes","alerts","crashes","hardware","boot"]
                         Chip {
                             required property string modelData
                             required property int index
                             objectName: modelData
+                            Layout.preferredWidth: implicitWidth - 7
                             text: tr.t(modelData)
                             chosen: root.tab === index
                             onClicked: {
@@ -394,13 +397,14 @@ Item {
                                 }
                                 root.tab = index
                                 if (index === 5) crashPage.refresh()
+                                if (index === 7) bootPage.refresh()
                                 root.note = ""
                                 root.refresh()
                             }
                         }
                     }
                     Item { Layout.fillWidth: true }
-                    Label { text: root.note ? tr.t(root.note) : ""; color: root.note === "error" ? Commons.Color.urgent : root.faint; Layout.maximumWidth: Math.max(0,parent.width-620) }
+                    Label { text: root.note ? tr.t(root.note) : ""; color: root.note === "error" ? Commons.Color.urgent : root.faint; Layout.maximumWidth: Math.max(0,parent.width-665) }
                 }
                 Rectangle { Layout.fillWidth: true; height: 1; color: root.tile }
                 RowLayout {
@@ -556,6 +560,15 @@ Item {
                         }
                     }
                     Chip { text: tr.t("copy"); enabled: !!root.summary; onClicked: { reportText.selectAll(); reportText.copy(); reportText.deselect(); root.note = "copied" } }
+                }
+                Boot {
+                    id: bootPage
+                    objectName: "bootPage"
+                    viewer: root
+                    strings: tr
+                    visible: root.tab === 7
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
                 }
                 Hardware {
                     id: hardwarePage

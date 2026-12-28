@@ -125,6 +125,22 @@ ShellRoot {
                 case 20:
                     if (test.ready(button("ioPage").tcp)) {
                         button("ioBack").clicked()
+                        button("boot").clicked()
+                    }
+                    break
+                case 21:
+                    if (test.ready(button("bootPage").rows.length===1 && button("bootPage").issues.length===1)) {
+                        button("bootAll").clicked()
+                        button("bootFilter").text="SKIP"
+                        if (button("bootPage").rows.length!==1 || button("bootPage").rows[0].name!=="skip.service") console.log("TEST FAILED filter")
+                        button("bootHistory").clicked()
+                    }
+                    break
+                case 22:
+                    if (test.ready(button("bootPage").rows[0]?.at===1700000000)) button("bootUser").clicked()
+                    break
+                case 23:
+                    if (test.ready(button("bootPage").snapshot?.user && button("bootPage").rows[0]?.activation_us===400000)) {
                         if (p.clean([{minute:1,cpu:"<img>"}]).length !== 0) console.log("TEST FAILED input")
                         else console.log("TEST PASSED")
                         Qt.quit()

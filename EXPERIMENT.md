@@ -263,3 +263,22 @@ The short background run used about 0.39% of one CPU core. The first systemd obs
 Blood rejected a try expression for integer parsing with multiple failure variants. Explicit fallback values let the parser reject malformed counters without propagating either error. Typed maps made it straightforward to match PID start times, socket inodes, cookies and owners. The remaining uncertainty comes from independent Linux snapshots. A socket that opens and closes between scans disappears entirely. Results cover established TCP only. Addresses and ports in temporary ss output are discarded.
 
 A controlled storage write and bidirectional loopback transfer identified the test process. Integration checks covered missing ss, privacy defaults, history expiry and SQLite integrity. The viewer passed offscreen navigation and real live and historical reads. The main recorder kept the same invocation during deployment. At 5.59 hours the observer had recorded 72 checks, one earlier invocation change, zero automatic restarts and zero failed timeline queries. The current uninterrupted series was 4.63 hours, still short of the six-hour memory trend threshold.
+
+## Phase 15 · Boot, startup and systemd services
+
+Blood 0.0.25, nine locked packages, no new dependencies. The initial incremental release build took 8.386 seconds. A subsequent incremental build after adding the manager start timestamp took 6.382 seconds. The executable grew from 6,629,848 to 6,666,712 bytes (+36,864). All 44 Blood tests passed, including 37 cached results. Check and lint passed.
+
+Ten warm runs per scope with `python3 tools/boot.py --measure` produced these medians. Wall time includes CLI startup, helper commands and Python JSON decoding. CPU measures the child processes and excludes work in the systemd manager.
+
+| On-demand snapshot | Services | Wall time | CPU time |
+| --- | ---: | ---: | ---: |
+| System plus recent journal records | 135 | 177.29 ms | 60.68 ms |
+| User manager | 47 | 88.74 ms | 26.75 ms |
+
+The larger snapshot exceeded 100 ms. It queries the live manager and journal, separate from the historical SQLite benchmarks. The viewer reads it on demand to avoid periodic service queries. No new recorder task, timer or archive was needed.
+
+The first attempt combined two fallible JSON lookups with fallback expressions in one condition. The compiler reported an unhandled failure. Splitting the fields into local bindings fixed it. Ownership checks caught reuse of the scope string across command argument vectors. Explicit clones resolved that diagnostic. The linter also identified a small value-only record suitable for Copy.
+
+On the test machine, some of the slowest service activations happened after manager startup. Separating those by monotonic start time avoided misclassifying later work. Three inactive user units had skipped execution conditions. The initial filter treated these as failures. The corrected view keeps them in the full list and a fixture covers that case. Current timings agreed with systemd-analyze. Synthetic tests include reversed timestamps, missing managers, unavailable history, PID validation and filtering. Earlier boots supply stage totals only. A later activation can replace the startup timing for a service.
+
+Deployment preserved the main recorder invocation. Across 76 observations over 5.92 hours, the series showed one earlier invocation change, zero automatic restarts and zero failed timeline queries. The latest uninterrupted series was 4.96 hours. Long-term memory and stability assessments remain open.

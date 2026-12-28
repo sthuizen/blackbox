@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**0.10.0** adds live and historical per-process disk and TCP rates. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**0.11.0** adds boot comparisons, startup charts and systemd service diagnostics. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
@@ -96,6 +96,26 @@ Queries take a window of 1–43200 minutes and an optional offset of 0–43200 m
 | `rx`, `tx`, `rd`, `wr` | Network receive/send and disk read/write in bytes per second |
 
 `--report` examines individual minutes before downsampling. It flags CPU, RAM or GPU at or above the configured threshold, CPU temperatures of at least 90°C, and disk reads or writes of at least 100 MiB/s. It counts all flagged minutes and prints the first 500. These are configurable diagnostics and fixed heuristics, not causal attribution. Incident reports remain aggregate even with process history enabled.
+
+## Boot and service analysis
+
+Open **Boot** in the tray viewer. Choose **System** for boot timing or **User session** for the current user manager. The page queries local systemd data on entry, when changing managers and on **Refresh** or **Ctrl+R**. It works with recording stopped. It never starts, stops or enables the services being inspected.
+
+![Startup chart showing overlapping synthetic service activations](docs/boot.png)
+
+- **Startup** ranks the latest service activations that began between manager startup and completion. Each bar starts at the service's offset from userspace start and ends when it became active. Hover over a name for the full ID, unit file state and start offset. A dash indicates missing timing. Services run in parallel, so adding the durations overstates the elapsed time. A long bar alone cannot establish a boot blocker.
+- **Failures / restarts** includes failed units, unsuccessful results and nonzero restart counts. A skipped execution condition alone is excluded. Counts may reset when systemd unloads a unit. **All services** includes later activations and inactive services the manager still knows about. Filter either list by service name.
+- **Recent boots** reads up to 12 visible system startup completion records from the journal, newest first. Compare kernel, initrd and userspace times here. The current measured boot can additionally include firmware and loader time. Missing stages contribute nothing to the displayed sum. Earlier records can be unavailable due to journal rotation, permissions or volatile storage.
+
+The default target time is relative to the start of the selected manager. A user manager may already be running when you log in. Neither target completion nor service activation measures when a desktop application is ready for input. See [systemd timing limitations](https://man7.org/linux/man-pages/man1/systemd-analyze.1.html) and the [systemd startup journal fields](https://github.com/systemd/systemd/blob/main/src/core/manager.c).
+
+```sh
+blackbox --boot                 # system manager and recent boot history
+blackbox --boot user            # current user manager
+blackbox --boot system | jq '.services[] | select(.startup)'  # optional jq
+```
+
+JSON durations use microseconds. `begin_us` and `started_us` are monotonic timestamps. Missing stage times use zero and missing service durations use null. History `at` uses Unix seconds. The CLI queries `systemctl show` and optionally `journalctl` as the current user. Missing service data sets `available` to false. Results are capped at 1,024 services, with `limited` set on truncation. Individual commands have a three-second timeout and responses over 2 MiB are discarded. Service snapshots and boot records are never saved by Blackbox. Unit names can identify applications or instances, so review JSON before sharing.
 
 ## Per-process disk and TCP activity
 
@@ -376,6 +396,7 @@ python3 tools/smoke.py
 python3 tools/recorder.py
 python3 tools/processes.py
 python3 tools/io_activity.py
+python3 tools/boot.py
 python3 tools/explorer.py
 python3 tools/stability.py
 python3 tools/dashboard.py

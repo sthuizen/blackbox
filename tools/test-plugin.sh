@@ -25,6 +25,16 @@ case "$2" in
     enable) touch enabled ;;
     disable) rm enabled ;;
     show)
+        if [[ $3 == -p ]]; then
+            echo "SystemState=running"
+            echo "UserspaceTimestampMonotonic=1500000"
+            echo "FinishTimestampMonotonic=3500000"
+            exit
+        elif [[ $3 == --all ]]; then
+            printf 'Id=demo.service\nActiveState=active\nInactiveExitTimestampMonotonic=1700000\nActiveEnterTimestampMonotonic=2100000\nNRestarts=1\n'
+            printf '\nId=skip.service\nActiveState=inactive\nResult=exec-condition\nNRestarts=0\n'
+            exit
+        fi
         if test -f running; then echo ActiveState=active; else echo ActiveState=inactive; fi
         if test -f enabled; then echo UnitFileState=enabled; else echo UnitFileState=disabled; fi ;;
     *) exit 2 ;;
@@ -33,6 +43,7 @@ SH
 cat > "$tmp/journalctl" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
+    *KERNEL_USEC*) echo '{"MESSAGE_ID":"b07a249cd024414a82dd00cd181378ff","_PID":"1","KERNEL_USEC":"1000000","USERSPACE_USEC":"2000000","__REALTIME_TIMESTAMP":"1700000000000000"}' ;;
     *--boot=-1*) exit 1 ;;
     *--priority=warning*) echo '{"PRIORITY":"4"}' ;;
     *) printf '{"MESSAGE_ID":"fc2e22bc6ee647b6b90729ab34a250b1","_UID":"%s","COREDUMP_PID":"420","COREDUMP_SIGNAL":"11","COREDUMP_EXE":"/private/demo-app","__REALTIME_TIMESTAMP":"%s000000"}\n' "$UID" "$(( $(date +%s)+60 ))" ;;
