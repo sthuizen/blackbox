@@ -1,0 +1,122 @@
+namespace blackbox
+
+@derive(Copy)
+priv struct ExportOptions {
+    utc: bool = false, disk: bool = false, network: bool = false, sensors: bool = false,
+    apps: bool = false, save: bool = false, preview: bool = false,
+}
+
+@derive(sql.Row, Copy)
+priv struct MarkerCount { bucket: i64, hits: i64 }
+
+priv struct ExportData {
+    rows: Vec<Peak>, counts: Map<i64,i64> = Map.new(), names: Map<i64,str> = Map.new(),
+    first: i64, last: i64, step: i64,
+}
+
+priv fn load_export(dir: str, first: i64, last: i64, apps: bool) -> ExportData needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
+    let step = (last-first+1440)/1440
+    let data = ExportData { first, last, step, rows: [] }
+    provide { sql.sqlite.Open("$dir/history.sqlite", .{}) } {
+        data.rows = sql.query_as<Peak>("SELECT ((minute-?)/?)*?+? AS minute,max(cpu) AS cpu,max(ram) AS ram,max(rx) AS rx,max(tx) AS tx,max(rd) AS rd,max(wr) AS wr,max(gpu) AS gpu,max(temp) AS temp,max(power) AS power FROM peaks WHERE minute BETWEEN ? AND ? GROUP BY (minute-?)/? ORDER BY 1", [sql.int(first),sql.int(step),sql.int(step),sql.int(first),sql.int(first),sql.int(last),sql.int(first),sql.int(step)])?
+        let tables = sql.query_as<Incident>("SELECT 0 AS stamp,name AS message FROM sqlite_master WHERE name='incidents' AND type='table'", [])?
+        if !tables.is_empty() {
+            let counts = sql.query_as<MarkerCount>("SELECT (stamp/60000-?)/? AS bucket,count(*) AS hits FROM incidents WHERE stamp>=? AND stamp<? GROUP BY 1", [sql.int(first),sql.int(step),sql.int(first*60000),sql.int((last+1)*60000)])?
+            for c in counts { data.counts.insert(first+c.bucket*step,c.hits) }
+        }
+    }
+    if apps && step == 1 && (std.sys.Fs.exists("$dir/processes.sqlite") ?? false) {
+        provide { sql.sqlite.Open("$dir/processes.sqlite", .{}) } {
+            let records = sql.query_as<LeaderSlot>("SELECT slot,data FROM leaders WHERE slot BETWEEN ? AND ? AND length(data)<=2048", [sql.int(first*2),sql.int(last*2+1)])?
+            for record in records {
+                let tasks = std.json.decode<Vec<TaskRow>>(record.data) ?? []
+                if !tasks.is_empty() && tasks.len() <= 5 && app_name(tasks[0].name) {
+                    // A literal prefix keeps executable names inert in spreadsheets.
+                    data.names.insert(record.slot,"app:${tasks[0].name}")
+                }
+            }
+        }
+    }
+    move data
+}
+
+priv fn export_columns(o: ExportOptions) -> Vec<str> {
+    let keys: Vec<str> = ["minute_offset","bucket_minutes","incidents","cpu_pct","ram_pct","gpu_pct"]
+    if o.utc { keys.push("utc") }
+    if o.disk { keys.push("read_bps"); keys.push("write_bps") }
+    if o.network { keys.push("receive_bps"); keys.push("send_bps") }
+    if o.sensors { keys.push("temp_c"); keys.push("battery_mw") }
+    if o.apps { keys.push("cpu_leader"); keys.push("ram_leader") }
+    move keys
+}
+
+priv fn export_number(n: i64) -> str {
+    if n < 0 { "" } else { "$n" }
+}
+
+// Construct an allowlist before any formatter sees the row. Never serialize
+// Peak, TaskRow or incident messages directly in the export paths.
+priv fn export_cells(data: ExportData, p: Peak, o: ExportOptions) -> Vec<str> {
+    let hits = data.counts.lookup(p.minute) ?? 0
+    let width = std.num.min(data.step,data.last-p.minute+1)
+    let cells: Vec<str> = ["${p.minute-data.first}","$width","$hits",export_number(peak_value(p,"cpu")),export_number(peak_value(p,"ram")),export_number(peak_value(p,"gpu"))]
+    if o.utc { cells.push(std.time.format_rfc3339(std.time.Timestamp { ns: p.minute*60000000000 })) }
+    if o.disk { cells.push(export_number(peak_value(p,"rd"))); cells.push(export_number(peak_value(p,"wr"))) }
+    if o.network { cells.push(export_number(peak_value(p,"rx"))); cells.push(export_number(peak_value(p,"tx"))) }
+    if o.sensors { cells.push(export_number(peak_value(p,"temp"))); cells.push(export_number(peak_value(p,"power"))) }
+    if o.apps { cells.push(data.names.lookup(p.minute*2) ?? ""); cells.push(data.names.lookup(p.minute*2+1) ?? "") }
+    move cells
+}
+
+priv fn export_json_row(keys: Vec<str>, cells: Vec<str>) -> str {
+    let fields: Vec<str> = []
+    for i in 0..keys.len() {
+        let v = if cells[i].is_empty() { "null" } else if keys[i]=="utc" || keys[i].ends_with("_leader") {
+            std.json.encode(cells[i])
+        } else { cells[i].clone() }
+        fields.push("\"${keys[i]}\":$v")
+    }
+    "{${std.text.join(fields,",")}}"
+}
+
+priv fn html_text(value: str) -> str {
+    value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;")
+}
+
+priv fn export_html_header(data: ExportData, keys: Vec<str>, o: ExportOptions) -> str {
+    let span = data.last-data.first+1
+    let times = if o.utc { "UTC included" } else { "Relative time" }
+    let apps = if o.apps { "Application names included" } else { "Application names omitted" }
+    let title = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\"><title>Blackbox diagnostics</title>"
+    let css = "<style>body{font:16px system-ui,sans-serif;color:#1d2c29;background:#f5f6f1;margin:4vw}header{border-top:5px solid #176451;padding-top:1em}b{letter-spacing:.16em;color:#176451}h1{font-size:2em;margin:.4em 0}p{line-height:1.5}section{overflow:auto;max-height:68vh;background:white;border:1px solid #ccd5cc;border-radius:8px}table{border-collapse:collapse;width:100%;font:14px monospace;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:.7em 1em;white-space:nowrap}th{background:#174a40;color:white;position:sticky;top:0}tr:nth-child(even){background:#edf2ef}tr.hit{background:#ffe6b6}td:empty:after{content:'—';color:#667}footer{margin-top:1em;color:#43524d}@media print{section{overflow:visible;max-height:none}body{margin:0}table{font-size:8pt}td,th{padding:3pt;white-space:normal;overflow-wrap:anywhere}th{position:static;color:black}@page{size:landscape}}</style>"
+    let heading = "<header><b>BLACKBOX</b><h1>System diagnostics</h1><p>$span minutes requested · ${data.rows.len()} recorded buckets · $times · $apps</p></header>"
+    let hint = "<p>Independent peaks per bucket. Offsets start at zero. Missing buckets are skipped. A dash means unavailable. Highlighted rows contain sustained incidents.</p>"
+    "$title$css</head><body>$heading$hint<section><table><thead><tr><th>${std.text.join(keys,"</th><th>")}</th></tr></thead><tbody>"
+}
+
+priv fn render_export(data: ExportData, o: ExportOptions, format: str) -> str {
+    let keys = export_columns(o)
+    let lines: Vec<str> = []
+    if format == "html" { lines.push(export_html_header(data,keys,o)) }
+    if format == "csv" { lines.push(std.text.join(keys,",")) }
+    for p in data.rows {
+        let cells = export_cells(data,p,o)
+        if format == "html" {
+            let row: Vec<str> = []
+            for c in cells { row.push(html_text(c)) }
+            let attr = if cells[2] == "0" { "" } else { " class=\"hit\"" }
+            lines.push("<tr$attr><td>${std.text.join(row,"</td><td>")}</td></tr>")
+        } else if format == "csv" {
+            // Cells are decimal integers, RFC3339 UTC or validated app: names.
+            lines.push(std.text.join(cells,","))
+        } else {
+            lines.push(export_json_row(keys,cells))
+        }
+    }
+    if format == "html" {
+        lines.push("</tbody></table></section><footer>pct = percent · bps = bytes per second · c = °C · mw = milliwatts. Review before sharing. Activity patterns can identify a workload.</footer></body></html>")
+        return std.text.join(lines,"\n")
+    }
+    if format == "csv" { return std.text.join(lines,"\r\n") }
+    "{\"schema\":1,\"minutes\":${data.last-data.first+1},\"rows\":[${std.text.join(lines,",")}]}"
+}

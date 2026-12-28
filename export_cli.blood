@@ -1,0 +1,86 @@
+namespace blackbox
+
+priv fn save_export(dir: str, format: str, body: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    ensure_private(dir)?
+    let folder = "$dir/exports"
+    ensure_private(folder)?
+    if std.sys.Fs.lstat(folder)?.kind != .Dir { fail std.sys.IoError { kind: .Denied, path: folder.clone() } }
+    for i in 1..10001 {
+        let path = "$folder/blackbox-$i.$format"
+        if std.sys.Fs.exists(path)? { continue }
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path),.CreateNew,384)?
+        defer std.sys.Fs.close_quiet(move fd)
+        errdefer { let _ = try std.sys.Fs.remove(path) }
+        std.sys.Fs.write_all(fd,body)?
+        std.sys.Fs.sync(fd,.Ordered)?
+        return move path
+    }
+    fail std.sys.IoError { kind: .Exists, path: folder.clone() }
+}
+
+priv fn export_cli(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    if args.len() < 3 { return 2 }
+    let format = args[1]
+    if format != "html" && format != "json" && format != "csv" { return 2 }
+    let minutes = number(args,2)
+    if minutes == 0 || minutes > 43200 { return 2 }
+    let now = now_minute()
+    let last = now
+    let o = ExportOptions {}
+    let i: u64 = 3
+    if i < args.len() && !args[i].starts_with("--") {
+        let offset = std.num.parse_u64(args[i]) ?? std.u64.MAX
+        if offset > 43200-minutes { return 2 }
+        last -= offset.to_i64()
+        i += 1
+    } else if i < args.len() && args[i] == "--until" {
+        let at = number(args,i+1)
+        if at == 0 || at > now.to_u64() || now-at.to_i64()+minutes.to_i64() > 43200 { return 2 }
+        last = at.to_i64()
+        i += 2
+    }
+    while i < args.len() {
+        let flag = args[i]
+        if flag == "--utc" { o.utc = true }
+        else if flag == "--disk" { o.disk = true }
+        else if flag == "--network" { o.network = true }
+        else if flag == "--sensors" { o.sensors = true }
+        else if flag == "--apps" { o.apps = true }
+        else if flag == "--save" { o.save = true }
+        else if flag == "--preview" { o.preview = true }
+        else { return 2 }
+        i += 1
+    }
+    if (o.save && o.preview) || (o.apps && minutes > 1440) { return 2 }
+    let dir = state_dir()
+    if dir.is_empty() || !std.sys.Fs.exists("$dir/history.sqlite")? {
+        std.sys.Stdio.eprintln("No Blackbox archive yet")
+        return 1
+    }
+    let .Ok(data) = try load_export(dir,last-minutes.to_i64()+1,last,o.apps) else {
+        std.sys.Stdio.eprintln("Cannot read export data")
+        return 1
+    }
+    if data.rows.is_empty() {
+        std.sys.Stdio.eprintln("No recorded minutes in the selected window")
+        return 1
+    }
+    if o.preview {
+        let keys = export_columns(o)
+        let sample = export_cells(data,data.rows[0],o)
+        std.sys.Stdio.write_out("{\"rows\":${data.rows.len()},\"step\":${data.step},\"columns\":${std.json.encode(keys)},\"sample\":${std.json.encode(sample)}}\n")?
+        return 0
+    }
+    let rendered = render_export(data,o,format)
+    let body = if format == "csv" { "$rendered\r\n" } else { "$rendered\n" }
+    if o.save {
+        let .Ok(path) = try save_export(dir,format,body) else {
+            std.sys.Stdio.eprintln("Cannot create private Blackbox export")
+            return 1
+        }
+        std.sys.Stdio.write_out("$path\n")?
+    } else {
+        std.sys.Stdio.write_out(body)?
+    }
+    0
+}

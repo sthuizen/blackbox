@@ -1,0 +1,24 @@
+namespace blackbox
+
+test "default exports omit identifying fields before serialization" {
+    let data = ExportData { first: 29123456, last: 29123456, step: 1,
+        rows: [Peak { minute: 29123456, cpu: 99, ram: 45, rx: 987654, temp: 66 }] }
+    data.names.insert(58246912,"app:secret")
+    for format in ["html","csv","json"] {
+        let text = render_export(data,ExportOptions {},format)
+        assert text.contains("99") && !text.contains("secret")
+        assert !text.contains("29123456") && !text.contains("987654")
+        assert !text.contains("cpu_leader") && !text.contains("temp_c")
+    }
+}
+
+test "optional columns align and missing observations stay distinct from zero" {
+    let p = Peak { minute: 27123456, cpu: 0, ram: 24 }
+    let d = ExportData { first: p.minute, last: p.minute+2, step: 1, rows: [p.clone()] }
+    let o = ExportOptions { utc: true, disk: true, network: true, apps: true, sensors: true }
+    let cells = export_cells(d,p,o)
+    assert cells.len() == export_columns(o).len() && cells.len() == 15
+    assert cells[3] == "0" && cells[5].is_empty()
+    assert render_export(d,o,"json").contains("\"gpu_pct\":null")
+    assert html_text("<x>&") == "&lt;x&gt;&amp;"
+}
