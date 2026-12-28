@@ -1,0 +1,121 @@
+namespace blackbox
+
+priv const STARTED_ID: str = "b07a249cd024414a82dd00cd181378ff"
+
+@derive(std.Json, Copy)
+priv struct BootEntry { at: u64, kernel_us: u64, initrd_us: u64, userspace_us: u64 }
+
+@derive(std.Json)
+priv struct UnitTime {
+    name: str, state: str, result: str, file_state: str, restarts: u64,
+    started_us: u64, activation_us: Option<u64>, startup: bool,
+}
+
+@derive(std.Json)
+priv struct BootReport {
+    user: bool, begin_us: u64 = 0, manager: str = "", firmware_us: u64 = 0, loader_us: u64 = 0,
+    kernel_us: u64 = 0, initrd_us: u64 = 0, userspace_us: u64 = 0,
+    target: str = "", target_us: u64 = 0, available: bool = false, limited: bool = false,
+    services: Vec<UnitTime> = [], history: Vec<BootEntry> = [],
+}
+
+priv fn boot_value(raw: str, key: str) -> str {
+    for line in raw.lines() {
+        if line.starts_with("$key=") {
+            let value = line[key.len()+1..]
+            if value.len() > 255 { return "" }
+            for c in value.chars() {
+                if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { continue }
+                if c != '.' && c != '_' && c != '-' && c != '@' && c != ':' && c != '\\' { return "" }
+            }
+            return value.clone()
+        }
+    }
+    ""
+}
+
+priv fn boot_number(raw: str, key: str) -> u64 {
+    let n = std.num.parse_u64(boot_value(raw,key)) ?? 0
+    if n <= 9007199254740991 { n } else { 0 }
+}
+
+priv fn boot_record(line: str) -> Option<BootEntry> {
+    if line.len() > 8192 { return .None }
+    let bytes = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(bytes)
+    let id = c.str_or("MESSAGE_ID","") ?? ""
+    let pid = c.str_or("_PID","") ?? ""
+    if id != STARTED_ID || pid != "1" { return .None }
+    let at = journal_number(c,"__REALTIME_TIMESTAMP")/1000000
+    let k = journal_number(c,"KERNEL_USEC")
+    let i = journal_number(c,"INITRD_USEC")
+    let u = journal_number(c,"USERSPACE_USEC")
+    if at == 0 || at > 6000000000 || k == 0 || u == 0 || k > 86400000000 || i > 86400000000 || u > 86400000000 { return .None }
+    .Some(BootEntry { at, kernel_us: k, initrd_us: i, userspace_us: u })
+}
+
+priv fn service_times(mut report: BootReport, raw: str, begin: u64, finish: u64) {
+    for block in raw.split("\n\n") {
+        let name = boot_value(block,"Id")
+        if !name.ends_with(".service") { continue }
+        report.available = true
+        if boot_value(block,"LoadState") == "not-found" { continue }
+        if report.services.len() >= 1024 { report.limited = true; break }
+        let start = boot_number(block,"InactiveExitTimestampMonotonic")
+        let active = boot_number(block,"ActiveEnterTimestampMonotonic")
+        let duration: Option<u64> = .None
+        if start > 0 && active >= start { duration = .Some(active-start) }
+        let startup = begin > 0 && start >= begin && start <= finish
+        report.services.push(UnitTime { name: move name, state: boot_value(block,"ActiveState"),
+            file_state: boot_value(block,"UnitFileState"), result: boot_value(block,"Result"),
+            restarts: boot_number(block,"NRestarts"), started_us: start, activation_us: duration, startup })
+    }
+    report.services.sort_by { x,y =>
+        let a = x.activation_us ?? 0
+        let b = y.activation_us ?? 0
+        if a > b { .Less } else if a < b { .Greater } else { .Equal }
+    }
+}
+
+priv fn boot_report(user: bool, manager: str, target: str, units: str) -> BootReport {
+    let r = BootReport { user, manager: boot_value(manager,"SystemState"), target: boot_value(target,"Id") }
+    let begin = boot_number(manager,"UserspaceTimestampMonotonic")
+    r.begin_us = begin
+    let finish = boot_number(manager,"FinishTimestampMonotonic")
+    let reached = boot_number(target,"ActiveEnterTimestampMonotonic")
+    if begin > 0 && finish >= begin { r.userspace_us = finish-begin }
+    if begin > 0 && reached >= begin { r.target_us = reached-begin }
+    if !user {
+        let firmware = boot_number(manager,"FirmwareTimestampMonotonic")
+        let initrd = boot_number(manager,"InitRDTimestampMonotonic")
+        r.loader_us = boot_number(manager,"LoaderTimestampMonotonic")
+        if firmware >= r.loader_us && r.loader_us > 0 { r.firmware_us = firmware-r.loader_us }
+        r.kernel_us = begin
+        if initrd > 0 && begin >= initrd {
+            r.kernel_us = initrd
+            r.initrd_us = begin-initrd
+        }
+    }
+    service_times(mut r,units,begin,finish)
+    move r
+}
+
+priv fn boot_cli(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    if args.len() > 2 || (args.len() == 2 && args[1] != "system" && args[1] != "user") { return 2 }
+    let user = args.len() == 2 && args[1] == "user"
+    let scope = if user { "--user" } else { "--system" }
+    let manager = capture("systemctl",[scope.clone(),"show","-p","SystemState,FirmwareTimestampMonotonic,LoaderTimestampMonotonic,InitRDTimestampMonotonic,UserspaceTimestampMonotonic,FinishTimestampMonotonic"]) ?? ""
+    let target = capture("systemctl",[scope.clone(),"show","default.target","-p","Id,ActiveEnterTimestampMonotonic"]) ?? ""
+    let units = capture("systemctl",[scope,"show","--all","*.service","-p","Id,LoadState,ActiveState,UnitFileState,Result,NRestarts,InactiveExitTimestampMonotonic,ActiveEnterTimestampMonotonic"]) ?? ""
+    let r = boot_report(user,manager,target,units)
+    if !user {
+        if capture("journalctl",["--quiet","--no-pager","--reverse","--lines=12","--output=json","--output-fields=MESSAGE_ID,_PID,KERNEL_USEC,INITRD_USEC,USERSPACE_USEC","_PID=1","MESSAGE_ID=$STARTED_ID"]) is .Some(log) {
+            for line in log.lines() {
+                if boot_record(line) is .Some(entry) { r.history.push(entry) }
+                if r.history.len() >= 12 { break }
+            }
+        }
+    }
+    std.sys.Stdio.write_out("${std.json.encode(r)}\n")?
+    0
+}

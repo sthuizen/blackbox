@@ -1,0 +1,28 @@
+namespace blackbox
+
+test "firmware includes loader and user managers exclude pre-login time" {
+    let times = "FirmwareTimestampMonotonic=700\nLoaderTimestampMonotonic=400\nInitRDTimestampMonotonic=200\nUserspaceTimestampMonotonic=500\nFinishTimestampMonotonic=800"
+    let target = "Id=default.target\nActiveEnterTimestampMonotonic=700"
+    let s = boot_report(false,times,target,"")
+    assert s.firmware_us == 300 && s.loader_us == 400 && s.kernel_us == 200 && s.initrd_us == 300
+    assert s.userspace_us == 300 && s.target_us == 200 && !s.available
+    let u = boot_report(true,times,target,"")
+    assert u.kernel_us == 0 && u.firmware_us == 0 && u.userspace_us == 300
+}
+
+test "late service activity and reused activation timestamps stay out of startup rankings" {
+    let units = "Id=early.service\nInactiveExitTimestampMonotonic=500\nActiveEnterTimestampMonotonic=600\n\nId=late.service\nInactiveExitTimestampMonotonic=900\nActiveEnterTimestampMonotonic=1600\n\nId=failed.service\nActiveState=failed\nResult=timeout\nNRestarts=2\nInactiveExitTimestampMonotonic=750\nActiveEnterTimestampMonotonic=550\n\nId=<bad>.service"
+    let r = boot_report(false,"UserspaceTimestampMonotonic=450\nFinishTimestampMonotonic=800","",units)
+    assert r.available && r.services.len() == 3
+    assert !r.services[0].startup && r.services[1].startup
+    assert r.services[2].activation_us.is_none() && r.services[2].restarts == 2
+    let partial = boot_report(false,"UserspaceTimestampMonotonic=450","",units)
+    assert !partial.services[1].startup && partial.userspace_us == 0
+}
+
+test "startup journal rows need PID one and valid timing fields" {
+    let line = "{\"MESSAGE_ID\":\"$STARTED_ID\",\"_PID\":\"1\",\"KERNEL_USEC\":\"77\",\"USERSPACE_USEC\":\"88\",\"__REALTIME_TIMESTAMP\":\"1000000\"}"
+    assert boot_record(line).is_some()
+    assert boot_record(line.replace("\"1\"","\"2\"")).is_none()
+    assert boot_record("broken").is_none()
+}
