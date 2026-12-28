@@ -390,3 +390,9 @@ On this machine, `python3 tools/measure.py` sampled the CLI once per second for 
 The first measurement attempt after Arch packaging failed because Blood rejects the symlinks created by makepkg even in a Git-ignored subdirectory. Moving packaging work outside the checkout restored the normal build. Arch vercmp places 1.0.0rc1 above 0.16.0 and below 1.0.0. A staged package retained settings from 0.16.0, appended two samples to two existing samples and left the timeline readable by both versions. The Omarchy plugin validator and offscreen viewer checks passed.
 
 Tagged candidates use the same verification steps as branch builds. The workflow checks that the CLI, Blood package, plugin and tag agree, tests a repeated installation in a temporary home, and publishes a prerelease with an unsigned checksum manifest. The stable gate still requires real long-term observations and review of resource budgets.
+
+### Published candidate verification
+
+The [tag workflow](https://github.com/sthuizen/blackbox/actions/runs/52381779609) published the [Linux x86-64 prerelease](https://github.com/sthuizen/blackbox/releases/tag/v1.0.0-rc.1). The Ubuntu CI binary was 6,759,752 bytes, compared with 6,789,592 on the local Arch toolchain. The release archive was 4,140,744 bytes. Use the published checksum for that archive. Local and hosted builds are not byte-identical.
+
+On Arch, makepkg fetched the released archive using the published recipe. Both checksums matched. We extracted the resulting package without changing the host package database. The packaged CLI passed the smoke suite, five forced restarts and a five-second concurrent run with 50 samples, 320 completed queries and a successful SQLite integrity check. The packaged plugin passed validation. The 0.16.0 settings and two-way timeline checks passed again with the downloaded build. This covers staging and reading shared history, not a full pacman transaction or long-term RC operation.

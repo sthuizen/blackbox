@@ -1,0 +1,19 @@
+pkgbase = blackbox-monitor-bin
+	pkgdesc = Local Linux resource history and incident recorder with optional Omarchy integration
+	pkgver = 1.0.0rc1
+	pkgrel = 1
+	url = https://github.com/sthuizen/blackbox
+	arch = x86_64
+	license = MIT
+	depends = glibc
+	depends = bash
+	depends = coreutils
+	optdepends = systemd: user services and timers
+	optdepends = python: stability observer
+	optdepends = libnotify: desktop alerts
+	options = !strip
+	options = !debug
+	source = https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.1/blackbox-1.0.0-rc.1-linux-x86_64.tar.gz
+	sha256sums = c6403cdb616863221f39ef99bd532dd3516776993e8f4fbb242404a641fe7192
+
+pkgname = blackbox-monitor-bin
