@@ -4,7 +4,29 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**1.0.0-rc.1** is available for testing. [Download the Linux x86-64 candidate](https://github.com/sthuizen/blackbox/releases/tag/v1.0.0-rc.1) or follow the [installation, Arch and rollback guide](docs/INSTALL.md). The 30-day assessment is still open. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**[Download Blackbox 1.0.0-rc.1 for Linux x86-64](https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.1/blackbox-1.0.0-rc.1-linux-x86_64.tar.gz)** · [Installation and troubleshooting](docs/INSTALL.md) · [Release notes](https://github.com/sthuizen/blackbox/releases/tag/v1.0.0-rc.1)
+
+This is a testing release. **Stable v1.0 requires a passing 30-day stability test.** That assessment is pending.
+
+## Quick start without building
+
+The same prebuilt archive works on compatible Linux distributions. You need **x86-64 and glibc 2.38 or newer**. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. No Blood toolchain, Git, sudo or package build is needed. There is no ARM or musl binary for this candidate.
+
+In an empty directory, run the following in Bash to download, verify and unpack the executable. Skip the source archives and PKGBUILD.
+
+```sh
+base=https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.1
+file=blackbox-1.0.0-rc.1-linux-x86_64.tar.gz
+curl -fL "$base/$file" -o "$file" &&
+  echo "c6403cdb616863221f39ef99bd532dd3516776993e8f4fbb242404a641fe7192  $file" | sha256sum -c - &&
+  tar -xzf "$file" &&
+  cd blackbox-1.0.0-rc.1-linux-x86_64 &&
+  ./blackbox --help
+```
+
+After the checksum says `OK` and the help appears, run `./blackbox --dashboard`. Press **q** to exit. For a short local history trial with no recorder already running, run `./blackbox --record --count 10`, then `./blackbox --report 5`.
+
+[Install for your account, enable recording at login or run without systemd](docs/INSTALL.md#4-optional-per-user-install). The terminal dashboard works independently of Omarchy. The graphical tray below requires the Omarchy shell.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
@@ -12,22 +34,9 @@ Blackbox is a local Linux system recorder written in [Blood](https://github.com/
 
 This is also a public experiment in AI-assisted development. The [experiment log](EXPERIMENT.md) tracks build times, resource use, compiler feedback and mistakes as the project grows.
 
-## Build and run
+## Command reference
 
-Use Linux with procfs and sysfs mounted, Clang 16+ and [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25). Blood is pre-alpha. Later toolchains may introduce breaking changes. CI checks Linux x86-64.
-
-```sh
-git clone https://github.com/sthuizen/blackbox.git
-cd blackbox
-blood pkg fetch
-blood build --release -o blackbox
-./blackbox --dashboard
-./blackbox
-./blackbox --watch
-./blackbox --interval 250 --count 8 --json
-```
-
-To install for your account, run `install -Dm755 blackbox ~/.local/bin/blackbox` with `~/.local/bin` on PATH. Remove that file to uninstall. No service is enabled.
+Examples below use `blackbox` after installation. For portable use, substitute `./blackbox` in the extracted directory.
 
 | Option | Behavior |
 | --- | --- |
@@ -44,7 +53,7 @@ The first live reading takes one interval because rates require two samples. Add
 
 ## Omarchy tray and graphical controls
 
-From the checkout, after building the release binary, run the installer as your normal user. It installs the executable, optional stability tool, systemd user units and local Quickshell plugin, then adds Blackbox to the tray drawer. It does not start or enable recording. Tested on Omarchy 4.6.3 with the Omarchy shell.
+From the extracted release directory, run the installer as your normal user. It installs the executable, optional stability tool, systemd user units and local Quickshell plugin, then adds Blackbox to the tray drawer. It does not start or enable recording. Tested on Omarchy 4.6.3 with the Omarchy shell.
 
 ```sh
 tools/install-omarchy.sh
@@ -285,7 +294,7 @@ The **Crashes** tab reads the last 24 hours of visible crash and out-of-memory (
 
 ### Standalone Linux
 
-Build Blackbox, then run these commands from the checkout. The installer copies the binary and, where systemctl is present, optional user units. No service is enabled by the installer.
+Run these commands from the extracted release directory with `~/.local/bin` on PATH. The installer copies the binary and, where systemctl is present, optional user units. No service is enabled by the installer.
 
 ```sh
 tools/install-linux.sh
@@ -416,11 +425,10 @@ blackbox --recorded --dashboard
 
 ### Run at login with systemd
 
-Install the binary as described above, then run these commands from the checkout. Omit `enable --now` if you only want to install the unit. For a one-off session use `systemctl --user start blackbox.service`.
+Run the installer from the extracted directory. Skip the installer if you have already installed the user units. The enable command starts recording now and at login. For a one-off session use `systemctl --user start blackbox.service`.
 
 ```sh
-install -Dm644 systemd/blackbox.service ~/.config/systemd/user/blackbox.service
-systemctl --user daemon-reload
+tools/install-linux.sh
 systemctl --user enable --now blackbox.service
 systemctl --user status blackbox.service
 ```
@@ -487,6 +495,25 @@ Collection continues during pause. The negative number beside the clock counts s
 A dash in text or null in JSON means no usable interval. New, removed or reset devices are skipped for that interval. Network bridges, tunnels and virtual interfaces can count traffic more than once. Disk filtering avoids partitions and most stacked devices but can omit virtual storage. Container-visible CPU and memory counters may describe the host.
 
 ## Development
+
+These source-build instructions are for contributors. For regular use, follow the [prebuilt installation guide](docs/INSTALL.md).
+
+### Build from source
+
+Use Linux with procfs and sysfs mounted, Clang 16+ and [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25). Blood is pre-alpha. Later toolchains may introduce breaking changes. CI checks Linux x86-64.
+
+```sh
+git clone https://github.com/sthuizen/blackbox.git
+cd blackbox
+blood pkg fetch
+blood build --release -o blackbox
+./blackbox --dashboard
+./blackbox
+./blackbox --watch
+./blackbox --interval 250 --count 8 --json
+```
+
+### Development checks
 
 ```sh
 blood test

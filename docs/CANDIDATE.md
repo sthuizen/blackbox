@@ -1,17 +1,23 @@
-Blackbox is a local Linux flight recorder written in Blood. Review slowdowns, resource peaks, app history and one-second incident captures. Recording is opt-in. The Omarchy tray and process history are optional.
+**Prebuilt Linux x86-64 download for testing.** Stable v1.0 requires a passing 30-day stability test. That assessment is pending.
 
-**Testing release for Linux x86-64.** The 30-day stability assessment is still open. Keep a backup of important history. This release uses the 0.16.0 state layout. Existing services keep their current executable until restarted.
+Use the [Linux executable archive](https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.1/blackbox-1.0.0-rc.1-linux-x86_64.tar.gz) on distributions with glibc 2.38 or newer and the standard dynamic loader. Check `uname -m` and `getconf GNU_LIBC_VERSION`. No compiler, Git, root privileges or package build required. Skip PKGBUILD and the source archives. There is no native ARM or musl download for RC1.
 
-Download the Linux archive, PKGBUILD and SHA256SUMS together. In the download directory run the following commands.
+From an empty directory in Bash, download and verify the archive. The checksum is unsigned.
 
 ```sh
-sha256sum -c SHA256SUMS
-tar -xzf blackbox-1.0.0-rc.1-linux-x86_64.tar.gz
-cd blackbox-1.0.0-rc.1-linux-x86_64
-./blackbox --help
-./blackbox --dashboard
+base=https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.1
+file=blackbox-1.0.0-rc.1-linux-x86_64.tar.gz
+curl -fL "$base/$file" -o "$file" &&
+  echo "c6403cdb616863221f39ef99bd532dd3516776993e8f4fbb242404a641fe7192  $file" | sha256sum -c - &&
+  tar -xzf "$file" &&
+  cd blackbox-1.0.0-rc.1-linux-x86_64 &&
+  ./blackbox --help
 ```
 
-For a per-user installation, choose `tools/install-linux.sh` or `tools/install-omarchy.sh`. Neither starts recording on a fresh install. Checksums detect damaged downloads and are unsigned.
+After `OK` and the version banner, run `./blackbox --dashboard` and press q to exit. To try local history with no other recorder running, run `./blackbox --record --count 10` followed by `./blackbox --report 5`.
 
-See the [installation and rollback guide](https://github.com/sthuizen/blackbox/blob/v1.0.0-rc.1/docs/INSTALL.md) for Arch packaging and service activation. Please report reproducible issues with synthetic examples. Keep personal logs and process names private.
+The terminal dashboard, history and reports work without Omarchy. The tray requires Omarchy. Background recording is opt-in. This candidate retains the 0.16.0 state layout. Keep a backup before upgrading.
+
+**[Current no-build installation guide](https://github.com/sthuizen/blackbox/blob/main/docs/INSTALL.md)** · [Full feature reference](https://github.com/sthuizen/blackbox/blob/main/README.md)
+
+The documentation inside the original archive predates these instructions. Use the online guide for per-user installation, systemd or foreground recording, upgrades, rollback and troubleshooting. Please use synthetic examples in issue reports.

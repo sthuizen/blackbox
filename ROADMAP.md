@@ -21,16 +21,22 @@ Weeks are planning estimates from the start of phase 9. The 30-day trial is a re
 | 19 | Shipped | One-second incident and manual capture, 60 seconds of context on either side, synchronized replay and bounded retention |
 | 20 | Cancelled | Cross-language collector comparison removed from scope |
 | 21 | Tests shipped | Defensive review, stress and recovery tests. Live 30-day assessment pending. |
-| 22 | Release candidate | v1.0.0-rc.1, automated Linux prereleases and Arch recipe. Stable release, AUR submission and upstream proposal pending review. |
-| 23 | Weeks 9–10 | Standalone Linux graphical interface |
-| 24 | Weeks 11–12 | Optional AI troubleshooting, agent skill, local models and cloud adapters |
-| 25 | Weeks 13–14 | Cross-distribution packaging and testing |
+| 22 | Release candidate | v1.0.0-rc.1, automated Linux prereleases and Arch recipe. Use the [prebuilt Linux archive](docs/INSTALL.md). Stable release and new distribution work await a passing 30-day stability test. |
+| 23 | After the stability test passes | Standalone Linux graphical interface |
+| 24 | After Phase 23 | Optional AI troubleshooting, agent skill, local models and cloud adapters |
+| 25 | After Phase 24 | Cross-distribution packaging and testing |
 
 ## Integration boundaries
 
 Use the desktop notification daemon for resource alerts. Avoid duplicate crash and OOM notices where native services already handle them. Preserve a direct CLI recorder for systems without systemd. Prioritize Omarchy and Arch, then Ubuntu, Debian and Fedora. Expand testing to Mint, Pop!_OS, openSUSE and NixOS as packaging allows.
 
 The proposed AI integration would support existing agents such as Codex, Claude Code and OpenCode, and offline analysis with Ollama. Show users the diagnostic payload, require explicit consent before external transmission and require approval for system changes. Monitoring must work without an account, AI or network access.
+
+## Required stability check
+
+**Pending.** Stable v1.0 and further distribution builds must wait until Blackbox passes the 30-day stability test. The current release candidate remains available for [no-build testing](docs/INSTALL.md).
+
+Review the 720-hour observer report, sample coverage, service changes, restart counts, query failures and memory trends. Record the versions observed, explain any interruptions and publish the decision in the [experiment log](EXPERIMENT.md). A timer reaching 720 hours alone does not establish 30 crash-free days. A recorder crash requires a new crash-free period. If the evidence is incomplete, keep the gate open for further observation and withhold stable v1.0.
 
 ## Release targets
 
