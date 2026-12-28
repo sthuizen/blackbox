@@ -1,9 +1,11 @@
 import QtQuick
+import QtTest
 import Quickshell
 import qs.Commons
 
 ShellRoot {
     id: test
+    TestCase { id: driver; when: false }
     property var panel
     property var frame
     property int step: 0
@@ -158,7 +160,80 @@ ShellRoot {
                     }
                     break
                 case 27:
-                    if (test.ready(p.held && p.point?.cpu===85 && p.tab===0)) {
+                    if (test.ready(p.held && p.point?.cpu===95 && p.tab===0)) {
+                        button("zoomIn").clicked()
+                    }
+                    break
+                case 28:
+                    if (test.ready(p.held && p.span===30 && p.point?.cpu===95)) button("openReplay").clicked()
+                    break
+                case 29:
+                    if (test.ready(button("replayPage").dataSet?.focus===p.point?.minute && p.tab===8)) {
+                        button("replayFocus").clicked()
+                        button("replayPrev").clicked()
+                        if (button("replayPage").frame!==null) console.log("TEST FAILED missing minute")
+                        button("replayNext").clicked()
+                        if (!button("replayPage").marked) console.log("TEST FAILED marker")
+                        button("rate4").clicked()
+                        button("replayPlay").clicked()
+                    }
+                    break
+                case 30:
+                    if (test.ready(button("replayPage").position>button("replayPage").focusIndex)) {
+                        button("replayPlay").clicked()
+                        button("radius5").clicked()
+                    }
+                    break
+                case 31:
+                    if (test.ready(button("replayPage").count===11 && !button("replayPage").playing)) {
+                        button("replayFocus").clicked()
+                        button("replayInspect").clicked()
+                    }
+                    break
+                case 32:
+                    if (test.ready(p.held && p.point?.cpu===95 && p.tab===0)) button("incidents").clicked()
+                    break
+                case 33:
+                    if (test.ready(p.summary.includes("CPU 95%"))) {
+                        button("report").cursorPosition=p.summary.indexOf("CPU 95%")
+                        button("reportReplay").clicked()
+                    }
+                    break
+                case 34:
+                    if (test.ready(p.tab===8 && button("replayPage").dataSet?.markers.length===1)) {
+                        button("replayBack").clicked()
+                        button("alerts").clicked()
+                    }
+                    break
+                case 35:
+                    if (test.ready(button("alertReplay").enabled)) button("alertReplay").clicked()
+                    break
+                case 36:
+                    if (test.ready(p.tab===8 && button("replayPage").dataSet?.markers.length===1)) {
+                        button("timeline").clicked()
+                        p.jump(60,0)
+                    }
+                    break
+                case 37:
+                    if (test.ready(p.points.length>50 && p.tab===0)) {
+                        let chart=button("chartSelection")
+                        driver.mouseWheel(chart,chart.width/4,chart.height/2,0,120)
+                    }
+                    break
+                case 38:
+                    if (test.ready(p.span===30 && p.points.length===30 && p.offset>=22 && p.offset<=23)) {
+                        let chart=button("chartSelection")
+                        driver.mouseDrag(chart,0.2*chart.width,chart.height/2,0.5*chart.width,0)
+                    }
+                    break
+                case 39:
+                    if (test.ready(p.span>=15 && p.span<=16 && p.points.length===p.span)) {
+                        let chart=button("chartSelection")
+                        driver.mouseClick(chart,0.5*chart.width,chart.height/2)
+                    }
+                    break
+                case 40:
+                    if (test.ready(p.held && p.point)) {
                         if (p.clean([{minute:1,cpu:"<img>"}]).length !== 0) console.log("TEST FAILED input")
                         else console.log("TEST PASSED")
                         Qt.quit()

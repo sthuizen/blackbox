@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**0.12.0** compares recent activity with local historical baselines and opens unusual peaks on the timeline. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**0.13.0** adds timeline zoom and synchronized incident replay across nine metrics. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
@@ -56,7 +56,7 @@ The second command starts recording now and on subsequent user logins. This is a
 
 Open the tray drawer and left-click the Blackbox pulse icon. A red dot indicates recording. When stopped, the pulse is dimmed and the dot disappears. Right-click opens the live terminal dashboard. The tray checks service state when loaded and on hover. The window refreshes every ten seconds while open. To place the icon beside the tray instead of inside the drawer, run `omarchy bar move sthuizen.blackbox --after omarchy.tray`.
 
-- **Timeline** — choose a time range, use the arrows to go back or forward, and click a metric to graph it. Hover to inspect the nearest recorded bucket. Click the graph to hold or release the selection. The newest point can be older than the current time. Check the date above the graph. Window times are local.
+- **Timeline** — choose a time range, use the arrows to go back or forward, and click a metric to graph it. Hover to inspect a bucket. Click the graph to hold or release the selection. The newest point can be older than the current time. Check the date above the graph. Window times are local.
 - **Incidents** — read flagged minutes for the selected range and copy the plain-text report. Reports use UTC and identify observed peaks, including peaks in different metrics that may have occurred at different seconds.
 - **Settings** — edit sampling interval, saved minute retention and the CPU/RAM/GPU percentage threshold. Save applies settings without restarting the recorder. Start at login changes the systemd enablement immediately. Start/Stop recording controls the current session separately.
 
@@ -96,6 +96,28 @@ Queries take a window of 1–43200 minutes and an optional offset of 0–43200 m
 | `rx`, `tx`, `rd`, `wr` | Network receive/send and disk read/write in bytes per second |
 
 `--report` examines individual minutes before downsampling. It flags CPU, RAM or GPU at or above the configured threshold, CPU temperatures of at least 90°C, and disk reads or writes of at least 100 MiB/s. It counts all flagged minutes and prints the first 500. These are configurable diagnostics and fixed heuristics, not causal attribution. Incident reports remain aggregate even with process history enabled.
+
+## Timeline zoom and incident replay
+
+On **Timeline**, scroll over the chart to zoom around the pointer, drag horizontally to select an interval or use **− / +**. The buttons zoom around a held point or the center. Windows range from five minutes to 30 days, subject to retention. Zoom freezes the end time. Choose **Now** to follow new data again.
+
+Click a bar to hold it and choose **Replay**. Without a selection, Replay opens the latest available bucket. For a multi-minute bucket, Blackbox looks up the selected metric's highest minute, preferring the latest tie. If the metric is missing throughout the bucket, focus stays at the bucket start. You can also select an anomaly to hold it on Timeline, or click a timestamped line in **Incidents** or **Alerts** and choose **Replay**.
+
+![Nine synchronized replay charts with synthetic activity and a recording gap](docs/replay.png)
+
+- Playback starts paused up to five minutes before focus. Press **Play** to advance one recorded minute per second at 1×. Choose 2× or 4× for faster review. Pause, step with the arrows, drag on any row or move the slider to inspect a specific minute.
+- **Focus** jumps back to the selected event. Change the context from ±5 to ±120 minutes. Tick marks show sustained incidents. The dim line marks focus and the bright line indicates playback. Choose **Inspect minute** to hold a recorded frame on Timeline, then open Processes for available process history.
+- All nine rows share a time axis. CPU, RAM and GPU use 0–100%. Other rows scale to their own visible peak. Read the numbers on the right to compare values. Blank minutes stay blank. The archive stores independent minute peaks, which can occur at different seconds. The current minute may be incomplete.
+
+The CLI takes a Unix minute and optional radius, metric and bucket width. For example, replay the ten minutes on either side of a point half an hour ago, or locate the busiest disk write minute in a six-minute bucket.
+
+```sh
+minute=$(( $(date +%s) / 60 - 30 ))
+blackbox --replay "$minute"
+blackbox --replay "$minute" 20 wr 6
+```
+
+Radius is 1–120 minutes (default 10). Metric defaults to `cpu` and accepts `ram`, `gpu`, `temp`, `power`, `rx`, `tx`, `rd` or `wr`. Width is 1–180 minutes (default 1). JSON includes inclusive `first` and `last`, `focus`, the number of recorded minutes, and up to 241 ordered frames. A null frame means no sample. A -1 metric means unavailable. The `markers` array lists distinct incident minutes without message text. Playback reads the existing SQLite archive on demand and requires no extra daemon.
 
 ## Anomalies and local baselines
 
@@ -418,6 +440,7 @@ python3 tools/processes.py
 python3 tools/io_activity.py
 python3 tools/boot.py
 python3 tools/anomalies.py
+python3 tools/replay.py
 python3 tools/explorer.py
 python3 tools/stability.py
 python3 tools/dashboard.py
@@ -430,7 +453,7 @@ python3 tools/plugin.py
 tools/test-plugin.sh
 ```
 
-Python 3.11+ is used for development checks and the optional stability experiment. The monitor uses Blood’s standard library and first-party TUI stack. The lockfile pins nine packages, including Blood’s SQL and SQLite implementations. The graphical plugin uses Qt Quick and Quickshell. The offscreen GUI test uses a mock service manager and temporary state. Terminal handling uses environment and native-call permissions. See [contributing](CONTRIBUTING.md).
+Python 3.11+ is used for development checks and the optional stability experiment. The monitor uses Blood’s standard library and first-party TUI stack. The lockfile pins nine packages, including Blood’s SQL and SQLite implementations. The graphical plugin uses Qt Quick and Quickshell. The offscreen GUI test uses QtTest, a mock service manager and temporary state. Terminal handling uses environment and native-call permissions. See [contributing](CONTRIBUTING.md).
 
 ## Roadmap
 

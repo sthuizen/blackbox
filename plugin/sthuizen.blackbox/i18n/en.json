@@ -1,4 +1,9 @@
 {
+  "zoomOut": "Zoom out", "zoomIn": "Zoom in", "replay": "Replay", "backReplay": "Back",
+  "contextMinutes": "Minutes", "incidentMarker": "Sustained incident", "minuteGap": "No sample",
+  "relativeTime": "%1 min from focus", "focusTime": "Focus · %1", "pauseReplay": "Pause",
+  "playReplay": "Play", "inspectReplay": "Inspect minute", "chooseIncident": "Click a timestamped line, then Replay.",
+  "replayHint": "1× advances one minute per second. The dim line marks focus, the bright line marks playback and ticks mark sustained incidents. Rows use separate scales.",
   "anomalies": "Anomalies", "baselines": "Baselines", "metricName": "Metric", "median": "Median", "p95": "95th pct.",
   "samples": "Samples", "flagMinutes": "Flagged min", "triggerAt": "Flag at", "peakTime": "Peak time", "runLength": "Minutes",
   "anomalyWaiting": "Comparison unavailable  ·  %1/%2 minutes recorded",
@@ -86,7 +91,7 @@
   "historyHint": "Hover to inspect peaks. Each bar shows the highest single-process value captured for that name. Gaps mean no observation. Counts show minutes seen.",
   "taskHint": "Click a timeline spike, then open Processes. CPU is a share of the whole machine. RSS can include shared memory. Each list shows your processes at the sampled system peak.",
   "taskOff": "Recording process history is off. Enable it in Settings to capture future peaks.",
-  "hint": "Move over the chart to inspect a minute. Click to hold.",
+  "hint": "Click to hold. Scroll or drag to zoom.",
   "evidence": "Threshold crossings highlight busy minutes. They cannot establish what caused a slowdown.",
   "archive": "Each point shows the peak for its time bucket. Gaps mean no recorded samples.",
   "unavailable": "No archive yet, or the archive is unavailable.",

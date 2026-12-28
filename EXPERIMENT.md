@@ -299,3 +299,20 @@ The detector reuses the minute archive and runs on request. It adds no work to t
 Tests covered a flat baseline, invalid values, missing sensors, the 60-observation boundary, gaps, isolated windows, event grouping and truncation. An independent local SQLite and Python calculation agreed with the Blood thresholds and event counts across all four viewer windows. The full-day window had no earlier observations on the test machine. The viewer now distinguishes unavailable comparisons from quiet windows. Selecting a real event held its metric and peak minute on Timeline. Only synthetic examples are published.
 
 The existing observer recorded 97 checks over 7.68 hours, one earlier invocation change, zero automatic restarts and zero failed timeline queries. The latest six-hour RSS window had successive two-hour medians of 8,904, 8,908 and 9,308 KiB. The 404 KiB rise was below the investigation threshold. The recorder invocation remained unchanged through this installation. Monitoring continues for the longer milestones.
+
+## Phase 17 · Timeline zoom and incident replay
+
+Blood 0.0.25, nine locked packages. The incremental release build took 6.218 seconds. The executable grew from 6,719,960 to 6,728,152 bytes (+8,192). Check and lint passed. All 49 Blood tests passed, including 45 cached results on the final run.
+
+Twenty warm invocations per size with `python3 tools/replay.py --measure` used a temporary SQLite archive with a recording gap and incident markers. Wall time includes CLI startup, archive reads, serialization and Python decoding. CPU measures the child process. These measurements exclude QML rendering.
+
+| Replay size | Median wall time | Median CPU time |
+| --- | ---: | ---: |
+| 21 minutes | 2.19 ms | 2.04 ms |
+| 241 minutes | 2.58 ms | 2.13 ms |
+
+The compiler rejected a contains method on a fixed string array. A short explicit loop validates the metric instead. Blood's optional peak records serialize gaps as null, keeping a real zero distinct from a missing minute. A single bounded load supplies playback. The nine plots share a cursor, so playback does not spawn a command per frame.
+
+Synthetic tests exercised latest-peak ties, independent metric selection, clipping at the current minute, gaps, marker boundaries and an archive without an incident table. QtTest simulated wheel zoom, drag selection and click-to-hold. The viewer test also checked replay from the report and alerts, playback speed, stepping, changing context and returning to Timeline. A missing bucket previously fell back to the latest reading on hover. A separate empty selection now prevents that. On the installed viewer a six-hour chart selection resolved to a matching CPU peak and returned to its precise minute after playback.
+
+The main recorder invocation stayed unchanged. At 8.26 hours, 104 observations showed no automatic restarts or failed timeline queries. The rolling RSS change of 404 KiB remained below the investigation threshold. Longer monitoring continues. Replay uses minute peaks and cannot recover the ordering of individual samples within a minute.

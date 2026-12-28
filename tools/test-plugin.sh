@@ -20,7 +20,8 @@ import os, sqlite3, time
 minute = int(time.time() // 60)
 with sqlite3.connect(os.environ["XDG_STATE_HOME"] + "/blackbox/history.sqlite") as db:
     db.executemany("INSERT OR REPLACE INTO peaks VALUES(?,?,?,?,?,?,?,?,?,?)",
-        ((minute-i, 85 if i==10 else 8, 45, 0, 0, 0, 0, -1, 55, -1) for i in range(1,181)))
+        ((minute-i, 95 if i==10 else 8, 45, 0, 0, 0, 0, -1, 55, -1) for i in range(1,181) if i!=11))
+    db.execute("INSERT INTO incidents VALUES(?,?)", ((minute-10)*60000+123, "CPU 95%"))
 SEED
 cat > "$tmp/systemctl" <<'SH'
 #!/usr/bin/env bash

@@ -36,7 +36,7 @@ Item {
     property int limit: 90
     property string systemctl: "systemctl"
     property bool refreshPending: false
-    readonly property int index: cursor >= 0 && cursor < points.length ? cursor : points.length - 1
+    readonly property int index: cursor===-2 ? -1 : cursor >= 0 && cursor < points.length ? cursor : points.length - 1
     readonly property var point: index < 0 ? null : points[index]
     readonly property int step: Math.ceil(span/240)
     readonly property string field: fields[metric]
@@ -44,6 +44,48 @@ Item {
     property bool tracking: false
     property bool anomalyVisible: false
     property int inspectMinute: -1
+    property int returnTab: 0
+    property int fixedEnd: 0
+    function replay(at,key,width) {
+        if (at<1 || at>Math.floor(Date.now()/60000)) return
+        returnTab=tab
+        tab=8
+        replayPage.start(at,key,width)
+    }
+    function incidentAt(area) {
+        let lines=area.text.split("\n")
+        let line=lines[area.text.slice(0,area.cursorPosition).split("\n").length-1] || ""
+        if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z /.test(line)) return 0
+        let stamp=Date.parse(line.split(" ")[0])
+        return Number.isFinite(stamp) ? Math.floor(stamp/60000) : 0
+    }
+    function incidentKey(area) {
+        let line=area.text.split("\n")[area.text.slice(0,area.cursorPosition).split("\n").length-1] || ""
+        for (let pair of [["CPU temperature","temp"],["CPU ","cpu"],["GPU ","gpu"],["RAM ","ram"],["Disk reads","rd"],["Disk writes","wr"]]) {
+            if (line.includes(pair[0])) return pair[1]
+        }
+        return "cpu"
+    }
+    function zoom(size,fraction) {
+        let n=Math.max(5,Math.min(43200,Math.round(size)))
+        if (n===span) return
+        let f=Math.max(0,Math.min(1,fraction))
+        let anchor=cutoff-span+1+Math.min(span-1,Math.floor(f*span))
+        let end=anchor+n-1-Math.min(n-1,Math.floor(f*n))
+        let now=Math.floor(Date.now()/60000)
+        let keep=held && point ? Math.max(cutoff-span+1,point.minute) : -1
+        jump(n,now-end,true)
+        if (keep>=cutoff-span+1 && keep<=cutoff) inspectMinute=keep
+    }
+    function pivot() {
+        return held && point ? Math.max(0,(point.minute-cutoff+span-1+step/2)/span) : 0.5
+    }
+    function inspectAt(key,minute) {
+        tab=0
+        metric=fields.indexOf(key)
+        jump(60,Math.floor(Date.now()/60000)-minute-30,true)
+        inspectMinute=minute
+    }
     property bool ioVisible: false
     property bool exploring: false
     function showHistory(name) {
@@ -150,7 +192,7 @@ Item {
         status.running = true
         trackingMode("")
         if (tab === 1 && anomalyVisible) { anomalyPage.refresh(); return }
-        if (tab === 7) return
+        if (tab === 7 || tab === 8) return
         if (tab === 6) { hardwarePage.refresh(); return }
         if (tab === 5) return
         if (tab === 4) { eventList.running = true; return }
@@ -166,15 +208,19 @@ Item {
         }
         if (tab === 2 || held) return
         if (query.running) { refreshPending = true; return }
-        cutoff = Math.floor(Date.now()/60000) - offset
+        let now=Math.floor(Date.now()/60000)
+        if (fixedEnd>0) offset=Math.max(0,Math.min(43200-span,now-fixedEnd))
+        cutoff = now - offset
         query.report = tab === 1
         query.command = [exe, query.report ? "--report" : "--timeline", String(span), String(offset)]
         query.running = true
     }
-    function jump(size, back) {
+    function jump(size, back, freeze=false) {
         inspectMinute = -1
         span = size
         offset = Math.max(0, Math.min(43200-size, back))
+        cutoff = Math.floor(Date.now()/60000)-offset
+        fixedEnd = freeze || offset>0 ? cutoff : 0
         held = false
         cursor = -1
         points = []
@@ -277,7 +323,7 @@ Item {
                     try { root.points = root.clean(JSON.parse(text.slice(0, 120000))) }
                     catch (e) { root.points = [] }
                     if (root.inspectMinute>=0 && root.tab===0) {
-                        root.cursor=root.points.findIndex(p=>p.minute===root.inspectMinute)
+                        root.cursor=root.points.findIndex(p=>p.minute<=root.inspectMinute && p.minute+root.step>root.inspectMinute)
                         root.held=root.cursor>=0
                         root.inspectMinute=-1
                         chart.requestPaint()
@@ -357,7 +403,7 @@ Item {
         implicitWidth: 920
         implicitHeight: 670
         minimumSize: Qt.size(420,360)
-        onVisibleChanged: if (!visible) { crashPage.confirm = false; if (root.shell) root.shell.hide("sthuizen.blackbox") }
+        onVisibleChanged: if (!visible) { replayPage.playing=false; crashPage.confirm = false; if (root.shell) root.shell.hide("sthuizen.blackbox") }
         Shortcut { sequence: "Escape"; onActivated: root.close() }
         Shortcut { sequence: "Ctrl+R"; onActivated: root.tab === 7 ? bootPage.refresh() : root.refresh() }
         Rectangle {
@@ -480,7 +526,20 @@ Item {
                     }
                     RowLayout {
                         Label { text: tr.t(root.field); font.bold: true; font.pixelSize: Style.font.heading }
-                        Label { text: root.point ? root.dateAt(root.point.minute) : ""; color: root.faint }
+                        Label { text: root.point ? root.dateAt(Math.max(root.cutoff-root.span+1,root.point.minute)) : (root.cursor===-2 ? tr.t("minuteGap") : ""); color: root.faint }
+                        Item { Layout.fillWidth: true }
+                        Chip { objectName: "zoomOut"; text: "−"; Accessible.name: tr.t("zoomOut"); enabled: root.span<43200; onClicked: root.zoom(root.span*2,root.pivot()) }
+                        Label { text: root.span%1440===0 ? root.span/1440+"d" : root.span%60===0 ? root.span/60+"h" : root.span+"m" }
+                        Chip { objectName: "zoomIn"; text: "+"; Accessible.name: tr.t("zoomIn"); enabled: root.span>5; onClicked: root.zoom(root.span/2,root.pivot()) }
+                        Chip {
+                            objectName: "openReplay"
+                            text: tr.t("replay")
+                            enabled: !!root.point
+                            onClicked: {
+                                let start=Math.max(root.cutoff-root.span+1,root.point.minute)
+                                root.replay(start,root.field,Math.min(root.cutoff,root.point.minute+root.step-1)-start+1)
+                            }
+                        }
                         Item { Layout.fillWidth: true }
                         Label { text: tr.t("peak") + "  " + root.fmt(root.field,root.peak()); font.bold: true }
                     }
@@ -502,11 +561,12 @@ Item {
                                 ctx.fillStyle = Qt.alpha(root.ink,0.09)
                                 for (let i=1; i<=4; ++i) ctx.fillRect(0, Math.floor(height*i/4)-1,width,1)
                                 let high = ["cpu","ram","gpu"].includes(root.field) ? 100 : Math.max(1,root.peak())
-                                let bar = Math.max(1,width*root.step/root.span - 1)
+
                                 for (let j=0; j<root.points.length; ++j) {
                                     let p = root.points[j], n = p[root.field]
                                     if (n < 0) continue
                                     let x = xpos(p.minute)*width
+                                    let bar = Math.max(1,chart.xpos(p.minute+root.step)*width-x-1)
                                     let h = Math.max(2, Math.min(height,n/high*height))
                                     let flagged = (["cpu","ram","gpu"].includes(root.field) && n >= root.limit)
                                         || (root.field === "temp" && n >= 90)
@@ -515,21 +575,48 @@ Item {
                                     ctx.fillRect(x,height-h,Math.min(width-x,bar),h)
                                 }
                             }
+                            Rectangle {
+                                visible: selection.pressed && Math.abs(selection.mouseX-selection.begin)>5
+                                x: Math.min(selection.mouseX,selection.begin)
+                                width: Math.abs(selection.mouseX-selection.begin)
+                                height: parent.height
+                                color: Qt.alpha(root.accent,0.22)
+                                border.color: root.accent
+                            }
                             MouseArea {
+                                id: selection
+                                objectName: "chartSelection"
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                onPositionChanged: mouse => {
-                                    if (root.held) return
-                                    let best = -1, dist = Infinity
-                                    root.points.forEach((p,i) => {
-                                        let d = Math.abs(chart.xpos(p.minute)*width-mouse.x)
-                                        if (d < dist) { best = i; dist = d }
-                                    })
-                                    root.cursor = best
+                                property real begin: 0
+                                function minute(x) {
+                                    return root.cutoff-root.span+1+Math.min(root.span-1,Math.max(0,Math.floor(x*root.span/width)))
+                                }
+                                function pick(x) {
+                                    let at=minute(x)
+                                    let match=root.points.findIndex(p=>p.minute<=at && p.minute+root.step>at)
+                                    root.cursor=match<0 ? -2 : match
                                     chart.requestPaint()
                                 }
+                                onWheel: wheel=>{
+                                    if (wheel.angleDelta.y) root.zoom(root.span*(wheel.angleDelta.y>0 ? 0.5 : 2),wheel.x/width)
+                                }
+                                onPressed: mouse=>{ begin=mouse.x }
+                                onPositionChanged: mouse=>{ if (!pressed && !root.held) pick(mouse.x) }
                                 onExited: if (!root.held) { root.cursor = -1; chart.requestPaint() }
-                                onClicked: if (root.points.length) root.held = !root.held
+                                onReleased: mouse=>{
+                                    if (Math.abs(mouse.x-begin)>5) {
+                                        let first=minute(Math.min(mouse.x,begin)), last=minute(Math.max(mouse.x,begin))
+                                        let n=Math.max(5,last-first+1)
+                                        root.jump(n,Math.floor(Date.now()/60000)-last-Math.floor((n-last+first-1)/2),true)
+                                    } else if (root.held) {
+                                        root.held=false
+                                        pick(mouse.x)
+                                    } else {
+                                        pick(mouse.x)
+                                        root.held=root.cursor>=0
+                                    }
+                                }
                             }
                         }
                         Column {
@@ -583,7 +670,22 @@ Item {
                             padding: 12
                         }
                     }
-                    Chip { text: tr.t("copy"); enabled: !!root.summary; onClicked: { reportText.selectAll(); reportText.copy(); reportText.deselect(); root.note = "copied" } }
+                    RowLayout {
+                        Chip { text: tr.t("copy"); enabled: !!root.summary; onClicked: { reportText.selectAll(); reportText.copy(); reportText.deselect(); root.note = "copied" } }
+                        Chip { objectName: "reportReplay"; text: tr.t("replay"); enabled: root.incidentAt(reportText)>0; onClicked: root.replay(root.incidentAt(reportText),root.incidentKey(reportText),1) }
+                        Label { Layout.fillWidth: true; text: tr.t("chooseIncident"); color: root.faint; wrapMode: Text.WordWrap }
+                    }
+                }
+                Replay {
+                    id: replayPage
+                    objectName: "replayPage"
+                    viewer: root
+                    strings: tr
+                    visible: root.tab===8
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    onBack: { root.tab=root.returnTab; root.refresh() }
+                    onInspect: (key,minute)=>root.inspectAt(key,minute)
                 }
                 Anomalies {
                     id: anomalyPage
@@ -596,10 +698,7 @@ Item {
                     onBack: { root.anomalyVisible=false; root.refresh() }
                     onInspect: (metric, minute) => {
                         root.anomalyVisible=false
-                        root.tab=0
-                        root.metric=root.fields.indexOf(metric)
-                        root.jump(60,Math.floor(Date.now()/60000)-minute-30)
-                        root.inspectMinute=minute
+                        root.inspectAt(metric,minute)
                     }
                 }
                 Boot {
@@ -668,11 +767,15 @@ Item {
                         Chip { text: tr.t("testAlert"); enabled: !testAlert.running; onClicked: testAlert.running = true }
                     }
                     Label { text: tr.t("alertHelp"); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.faint }
-                    Label { text: tr.t("recentEvents"); font.bold: true }
+                    RowLayout {
+                        Label { text: tr.t("recentEvents"); font.bold: true; Layout.fillWidth: true }
+                        Chip { objectName: "alertReplay"; text: tr.t("replay"); enabled: root.incidentAt(alertText)>0; onClicked: root.replay(root.incidentAt(alertText),root.incidentKey(alertText),1) }
+                    }
                     Controls.ScrollView {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Controls.TextArea {
+                            id: alertText
                             readOnly: true
                             selectByMouse: true
                             textFormat: TextEdit.PlainText
