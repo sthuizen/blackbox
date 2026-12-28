@@ -13,7 +13,7 @@ install -Dm644 systemd/blackbox.service "$target/systemd/user/blackbox.service"
 install -Dm755 tools/blackbox-stability "$HOME/.local/bin/blackbox-stability"
 install -m644 systemd/blackbox-stability.{service,timer} "$target/systemd/user/"
 systemctl --user daemon-reload
-for file in manifest.json BarWidget.qml Viewer.qml i18n/en.json; do
+for file in manifest.json BarWidget.qml Explorer.qml Viewer.qml i18n/en.json; do
     install -Dm644 "plugin/$id/$file" "$plugin/$file"
 done
 omarchy-shell shell rescanPlugins

@@ -34,6 +34,7 @@ ShellRoot {
         repeat: true
         interval: 150
         onTriggered: {
+            if (!test.panel) { Qt.quit(); return }
             let p=test.panel
             let button=name=>test.find(test.frame,name)
             switch(test.step) {
@@ -69,17 +70,29 @@ ShellRoot {
                     break
                 case 9:
                     if (test.ready(p.frame && p.frame.rows.length && p.held && p.memoryRank)) {
-                        button("alerts").clicked()
+                        button("app1").clicked()
                     }
                     break
                 case 10:
+                    if (test.ready(button("explorer").names.length >= 2 && button("explorer").primary === p.frame.rows[0].name)) {
+                        button("compareApp").activated(1)
+                        button("history6h").clicked()
+                    }
+                    break
+                case 11:
+                    if (test.ready(button("explorer").appB && button("explorer").appA && button("explorer").span===360)) {
+                        button("goBack").clicked()
+                        button("alerts").clicked()
+                    }
+                    break
+                case 12:
                     if (test.ready(p.alertsReady && p.tab===4 && !p.desktopAlerts)) {
                         button("desktop").toggled()
                         button("holdTime").value=17
                         button("saveAlerts").clicked()
                     }
                     break
-                case 11:
+                case 13:
                     if (test.ready(p.desktopAlerts && p.note==="saved")) {
                         if (p.clean([{minute:1,cpu:"<img>"}]).length !== 0) console.log("TEST FAILED input")
                         else console.log("TEST PASSED")

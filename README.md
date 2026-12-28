@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**0.6.0** adds sustained incident detection, optional desktop alerts and recorder memory trend analysis. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**0.7.0** adds a historical process explorer with side-by-side CPU and memory comparisons. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
@@ -138,6 +138,24 @@ Blackbox scans up to 4,096 eligible processes at a time, checking real and effec
 
 `blackbox --process-monitor off` stops new collection at the next sample. Existing snapshots remain local in `processes.sqlite`, separate from raw logs and reports. While running, the recorder prunes to the shorter of configured retention and seven days, at most 20,160 peak rows at steady state. To clear them immediately, stop the recorder, close the viewer and remove that database and its sidecars. The private directory also contains the `process-monitor` preference.
 
+### Historical process explorer
+
+Open **Processes → History** or click an executable name in a peak list. Selecting a name opens the hour ending at that snapshot. Select **Compare with…** for a second executable, switch between CPU and RSS, and hover over the bars for peak values and local times. Both series share a scale. Choose 1h, 6h, 24h or 7d, use the arrows for earlier or later windows, or return to **Now**. The counts show distinct minutes observed out of minutes requested.
+
+![Two synthetic executables on a shared CPU scale, with a gap in the middle](docs/explorer.png)
+
+The explorer reads the existing top-five snapshots. Each bar is the largest observed single-process value for that executable name across both peak lists in the time bucket. Different PIDs, restarts and unrelated programs with the same basename are grouped. CPU and RSS peaks can come from different processes or minutes. Missing bars mean no observation for that metric. They cannot establish inactivity. Earlier spikes outside the saved snapshots cannot be reconstructed.
+
+The same read-only query works without Omarchy. The last example uses synthetic executable names.
+
+```sh
+blackbox --explore 60
+blackbox --explore 360 360
+blackbox --explore 1440 0 render-demo build-worker
+```
+
+Pass 1–10080 minutes, an optional offset in minutes back from now, then up to two distinct executable names to prioritize if observed. The total of duration and offset must fit seven days. JSON includes inclusive Unix minutes `first` and `last`, bucket width `step`, and up to 24 apps ranked by observed minutes with requested names first. Anonymous entries are omitted. Each app contains `seen`, `last`, peak `cpu_bp` and `rss_kib`, and up to 180 sparse points. Each point gives the bucket start and the source minutes for CPU and RSS. A CPU value and minute of -1 indicate an unknown delta. Treat output as private because it contains executable names.
+
 ## Stability experiment
 
 The optional Python 3.11+ observer runs separately from the Blood recorder. The Omarchy installer copies it and both user units. On other systemd desktops install `tools/blackbox-stability` in `~/.local/bin` and both `systemd/blackbox-stability.*` files in `~/.config/systemd/user`, then run `systemctl --user daemon-reload`. With Blackbox installed in `~/.local/bin`, run
@@ -249,6 +267,7 @@ blood build --release -o blackbox
 python3 tools/smoke.py
 python3 tools/recorder.py
 python3 tools/processes.py
+python3 tools/explorer.py
 python3 tools/stability.py
 python3 tools/dashboard.py
 python3 tools/archive.py

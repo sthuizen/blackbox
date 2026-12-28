@@ -42,6 +42,13 @@ Item {
     readonly property string field: fields[metric]
     Commons.Translations { id: tr; directory: Qt.resolvedUrl("i18n") }
     property bool tracking: false
+    property bool exploring: false
+    function showHistory(name) {
+        exploring = true
+        let end = held && point ? lastMinute : Math.floor(Date.now()/60000)
+        if (frame && (held || name)) end = Math.floor(frame.stamp/60000)
+        explorer.start(name, end)
+    }
     property bool memoryRank: false
     property var leaders: null
     readonly property var frame: leaders ? (memoryRank ? leaders.ram : leaders.cpu) : null
@@ -138,6 +145,7 @@ Item {
         status.running = true
         trackingMode("")
         if (tab === 4) { eventList.running = true; return }
+        if (tab === 3 && exploring) { explorer.refresh(false); return }
         if (tab === 3) {
             if (tasks.running) { tasks.pending = true; return }
             lastMinute = held && point ? Math.min(cutoff,point.minute+step-1) : Math.floor(Date.now()/60000)
@@ -370,6 +378,7 @@ Item {
                             text: tr.t(modelData)
                             chosen: root.tab === index
                             onClicked: {
+                                root.exploring = false
                                 if (index === 3) {
                                     root.memoryRank = root.metric === 1
                                     root.leaders = null
@@ -597,8 +606,18 @@ Item {
                         }
                     }
                 }
+                Explorer {
+                    id: explorer
+                    objectName: "explorer"
+                    visible: root.tab === 3 && root.exploring
+                    viewer: root
+                    strings: tr
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    onBack: { root.exploring = false; root.refresh() }
+                }
                 ColumnLayout {
-                    visible: root.tab === 3
+                    visible: root.tab === 3 && !root.exploring
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     spacing: 12
@@ -606,6 +625,7 @@ Item {
                         Chip { text: tr.t("cpu"); chosen: !root.memoryRank; onClicked: root.memoryRank = false }
                         Chip { objectName: "rankRam"; text: tr.t("ram"); chosen: root.memoryRank; onClicked: root.memoryRank = true }
                         Item { Layout.fillWidth: true }
+                        Chip { objectName: "openHistory"; text: tr.t("history"); primary: true; onClicked: root.showHistory("") }
                         Label { text: root.dateAt(root.firstMinute) + (root.firstMinute === root.lastMinute ? "" : " – " + root.dateAt(root.lastMinute)) }
                         Chip { text: tr.t("recent"); chosen: !root.held; onClicked: { root.held = false; root.cursor = -1; root.leaders = null; root.refresh() } }
                     }
@@ -619,6 +639,7 @@ Item {
                         model: [null].concat(root.frame ? root.frame.rows : [])
                         Rectangle {
                             id: taskLine
+                            required property int index
                             required property var modelData
                             readonly property var row: modelData
                             Layout.fillWidth: true
@@ -628,7 +649,20 @@ Item {
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.margins: 9
-                                Label { Layout.fillWidth: true; text: taskLine.row ? taskLine.row.name : tr.t("program") }
+                                Label { visible: !taskLine.row; Layout.fillWidth: true; text: tr.t("program") }
+                                Controls.AbstractButton {
+                                    objectName: "app"+taskLine.index
+                                    visible: !!taskLine.row
+                                    enabled: !!taskLine.row && taskLine.row.name !== "unknown"
+                                    Layout.fillWidth: true
+                                    hoverEnabled: true
+                                    contentItem: Label {
+                                        color: parent.enabled ? root.accent : root.faint
+                                        font.underline: parent.hovered || parent.visualFocus
+                                        text: taskLine.row ? taskLine.row.name + (parent.enabled ? "  ›" : "") : ""
+                                    }
+                                    onClicked: root.showHistory(taskLine.row.name)
+                                }
                                 Label { Layout.preferredWidth: 100; text: taskLine.row ? String(taskLine.row.pid) : "PID" }
                                 Label { Layout.preferredWidth: 106; horizontalAlignment: Text.AlignRight; text: taskLine.row ? (taskLine.row.cpu_bp < 0 ? "—" : I18n.formatNumber(taskLine.row.cpu_bp/100,2)+"%") : tr.t("cpu") }
                                 Label { Layout.preferredWidth: 144; horizontalAlignment: Text.AlignRight; text: taskLine.row ? I18n.formatNumber(taskLine.row.rss_kib/1024,1)+" MiB" : "RSS" }

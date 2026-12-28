@@ -193,3 +193,20 @@ The initial incremental release build took 15.837 s. A follow-up took 4.709 s. T
 | 100 ms | On | 1.250% | 8,468 |
 
 One 30-second run per setting using `python3 tools/recorder.py --measure`, with local detection enabled and desktop delivery disabled. The benchmark started during development before a follow-up change to the incident reader and copy annotations. Other development work ran concurrently. Compare directionally with phase 8. The default one-second recorder with process history stayed under the 1% target in this test. The 100 ms configuration exceeded it. No long-term conclusion yet. The deployment restart produced one expected service change and preserved the observation history.
+
+## Phase 11 · Historical process explorer
+
+Blood 0.0.25, nine locked dependencies. The new read-only command uses the existing process snapshots. The writer, collection policy and schema are unchanged. A comparison groups by executable basename and retains independent single-process maxima. Counting distinct minutes prevents overlapping peak lists and multiple PIDs from inflating coverage. Missing observations remain gaps.
+
+The compiler caught a borrowed map key view surviving into a removal loop. Converting it to an owned vector with `to_vec()` allowed moving the series out of the map. The first incremental release build took 13.120 s and a subsequent build after a help text edit took 2.241 s. The binary grew from 6,367,704 to 6,400,472 bytes. All 31 Blood tests passed, including 28 cached in the final run.
+
+Run `python3 tools/explorer.py --measure` for a synthetic seven-day database with 20,160 frames of five entries each, repeating the same five executable names. Ten consecutive release invocations per window, median elapsed time including startup, output capture and Python JSON decoding. No cache eviction. High executable churn may cost more.
+
+| Requested window | Median |
+| --- | ---: |
+| 1 hour | 5.25 ms |
+| 6 hours | 6.56 ms |
+| 24 hours | 10.10 ms |
+| 7 days | 34.20 ms |
+
+Portable tests exercise bounds, malformed data, repeated names, absent windows and priority selection. The offscreen Omarchy test opens a snapshot row, selects a second executable, changes the time range and returns to the peak list. Previewing synthetic data caught a collision with Qt's reserved layout properties. The final chart was checked at 920×670 and 545×702. The independent stability trial continues across the reader upgrade.

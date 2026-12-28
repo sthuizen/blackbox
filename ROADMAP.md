@@ -9,7 +9,7 @@ Weeks are planning estimates from the start of phase 9. The 30-day trial is a re
 | 1–8 | Shipped | CLI, terminal dashboard, recorder, SQLite timeline, native viewer, Omarchy tray, reports and per-process peaks |
 | 9 | Week 1 · monitoring | RSS trend checks and observer optimization shipped. Long-term assessment continues. |
 | 10 | Shipped | Sustained resource detection, configurable desktop alerts and event history |
-| 11 | Week 2 | Historical process explorer, graphs and application comparisons |
+| 11 | Shipped | Historical CPU and RSS graphs and side-by-side executable comparisons from saved peak lists |
 | 12A | Week 2 | Standalone Linux crash, OOM, journal and unexpected shutdown investigation |
 | 12B | Week 3 | Detect the Omarchy watcher, provide time-window evidence to its diagnosis skill and allow manual integration overrides |
 | 13 | Week 3 | GPU processes, VRAM, thermal throttling and battery health |
