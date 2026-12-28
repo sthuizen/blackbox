@@ -62,7 +62,13 @@ ShellRoot {
                     if (test.ready(!p.atLogin)) button("run").clicked()
                     break
                 case 7:
-                    if (test.ready(!p.activeUnit)) {
+                    if (test.ready(!p.activeUnit && p.tracking)) button("tracking").toggled()
+                    break
+                case 8:
+                    if (test.ready(!p.tracking)) { button("timeline").clicked(); p.held=true; button("processes").clicked(); button("rankRam").clicked() }
+                    break
+                case 9:
+                    if (test.ready(p.frame && p.frame.rows.length && p.held && p.memoryRank)) {
                         if (p.clean([{minute:1,cpu:"<img>"}]).length !== 0) console.log("TEST FAILED input")
                         else console.log("TEST PASSED")
                         Qt.quit()

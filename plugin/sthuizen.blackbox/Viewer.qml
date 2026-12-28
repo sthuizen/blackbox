@@ -41,6 +41,53 @@ Item {
     readonly property int step: Math.ceil(span/240)
     readonly property string field: fields[metric]
     Commons.Translations { id: tr; directory: Qt.resolvedUrl("i18n") }
+    property bool tracking: false
+    property bool memoryRank: false
+    property var leaders: null
+    readonly property var frame: leaders ? (memoryRank ? leaders.ram : leaders.cpu) : null
+    property int firstMinute: 0
+    property int lastMinute: 0
+    function trackingMode(mode) {
+        if (monitor.running) return
+        monitor.command = mode ? [exe,"--process-monitor",mode] : [exe,"--process-monitor"]
+        monitor.running = true
+    }
+    function validFrame(f) {
+        return f === null || (f && Number.isSafeInteger(f.score) && f.score >= 0 && f.score <= 100 &&
+            Number.isSafeInteger(f.stamp) && f.stamp > 0 && f.stamp < 6000000000000 &&
+            Array.isArray(f.rows) && f.rows.length <= 5 && f.rows.every(r => r &&
+                typeof r.name === "string" && /^[A-Za-z0-9._+-]{1,64}$/.test(r.name) &&
+                Number.isSafeInteger(r.pid) && r.pid > 0 && Number.isSafeInteger(r.rss_kib) && r.rss_kib >= 0 &&
+                Number.isSafeInteger(r.cpu_bp) && r.cpu_bp >= -1 && r.cpu_bp <= 10000))
+    }
+    Process {
+        id: monitor
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (["on","off"].includes(text.trim())) root.tracking = text.trim() === "on"
+                else root.note = "error"
+            }
+        }
+        onExited: code => { if (code !== 0) root.note = "error" }
+    }
+    Process {
+        id: tasks
+        property bool pending: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (tasks.pending || root.tab !== 3) return
+                try {
+                    let data = JSON.parse(text.slice(0,8192))
+                    if (!root.validFrame(data.cpu) || !root.validFrame(data.ram)) throw Error()
+                    root.leaders = data
+                } catch(e) { root.leaders = null; root.note = "error" }
+            }
+        }
+        onExited: code => {
+            if (tasks.pending) { tasks.pending = false; Qt.callLater(root.refresh) }
+            else if (code !== 0 && root.tab === 3) { root.leaders = null; root.note = "error" }
+        }
+    }
     function open(payload) {
         window.visible = true
         note = ""
@@ -51,6 +98,15 @@ Item {
     function refresh() {
         if (!window.visible) return
         status.running = true
+        trackingMode("")
+        if (tab === 3) {
+            if (tasks.running) { tasks.pending = true; return }
+            lastMinute = held && point ? Math.min(cutoff,point.minute+step-1) : Math.floor(Date.now()/60000)
+            firstMinute = held && point ? Math.max(cutoff-span+1,point.minute) : lastMinute-1
+            tasks.command = [exe,"--processes",String(firstMinute),String(lastMinute-firstMinute+1)]
+            tasks.running = true
+            return
+        }
         if (tab === 2 || held) return
         if (query.running) { refreshPending = true; return }
         cutoff = Math.floor(Date.now()/60000) - offset
@@ -267,14 +323,25 @@ Item {
                 RowLayout {
                     spacing: 6
                     Repeater {
-                        model: ["timeline","incidents","settings"]
+                        model: ["timeline","incidents","settings","processes"]
                         Chip {
                             required property string modelData
                             required property int index
                             objectName: modelData
                             text: tr.t(modelData)
                             chosen: root.tab === index
-                            onClicked: { root.tab = index; root.note = ""; root.held = false; root.cursor = -1; root.refresh() }
+                            onClicked: {
+                                if (index === 3) {
+                                    root.memoryRank = root.metric === 1
+                                    root.leaders = null
+                                } else if (index !== 0 || root.tab !== 3) {
+                                    root.held = false
+                                    root.cursor = -1
+                                }
+                                root.tab = index
+                                root.note = ""
+                                root.refresh()
+                            }
                         }
                     }
                     Item { Layout.fillWidth: true }
@@ -282,7 +349,7 @@ Item {
                 }
                 Rectangle { Layout.fillWidth: true; height: 1; color: root.tile }
                 RowLayout {
-                    visible: root.tab !== 2
+                    visible: root.tab < 2
                     spacing: 5
                     Repeater {
                         model: ["1h","6h","24h","7d","30d"]
@@ -436,13 +503,61 @@ Item {
                     Chip { text: tr.t("copy"); enabled: !!root.summary; onClicked: { reportText.selectAll(); reportText.copy(); reportText.deselect(); root.note = "copied" } }
                 }
                 ColumnLayout {
+                    visible: root.tab === 3
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 12
+                    RowLayout {
+                        Chip { text: tr.t("cpu"); chosen: !root.memoryRank; onClicked: root.memoryRank = false }
+                        Chip { objectName: "rankRam"; text: tr.t("ram"); chosen: root.memoryRank; onClicked: root.memoryRank = true }
+                        Item { Layout.fillWidth: true }
+                        Label { text: root.dateAt(root.firstMinute) + (root.firstMinute === root.lastMinute ? "" : " – " + root.dateAt(root.lastMinute)) }
+                        Chip { text: tr.t("recent"); chosen: !root.held; onClicked: { root.held = false; root.cursor = -1; root.leaders = null; root.refresh() } }
+                    }
+                    Label {
+                        text: root.frame ? tr.t("peak") + " · " + tr.t(root.memoryRank ? "ram" : "cpu") + " " + root.frame.score + "%  ·  " +
+                            Qt.locale(I18n.formatLocale).toString(new Date(root.frame.stamp),"dd MMM  HH:mm:ss") : tr.t("noTasks")
+                        font.bold: true
+                        color: root.accent
+                    }
+                    Repeater {
+                        model: [null].concat(root.frame ? root.frame.rows : [])
+                        Rectangle {
+                            id: taskLine
+                            required property var modelData
+                            readonly property var row: modelData
+                            Layout.fillWidth: true
+                            implicitHeight: 38
+                            radius: 6
+                            color: row ? root.tile : "transparent"
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 9
+                                Label { Layout.fillWidth: true; text: taskLine.row ? taskLine.row.name : tr.t("program") }
+                                Label { Layout.preferredWidth: 100; text: taskLine.row ? String(taskLine.row.pid) : "PID" }
+                                Label { Layout.preferredWidth: 106; horizontalAlignment: Text.AlignRight; text: taskLine.row ? (taskLine.row.cpu_bp < 0 ? "—" : I18n.formatNumber(taskLine.row.cpu_bp/100,2)+"%") : tr.t("cpu") }
+                                Label { Layout.preferredWidth: 144; horizontalAlignment: Text.AlignRight; text: taskLine.row ? I18n.formatNumber(taskLine.row.rss_kib/1024,1)+" MiB" : "RSS" }
+                            }
+                        }
+                    }
+                    Label { visible: !!root.frame && !root.frame.rows.length; text: tr.t("noActivity"); color: root.faint }
+                    Item { Layout.fillHeight: true }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: tr.t(root.tracking ? "taskHint" : "taskOff"); color: root.faint }
+                }
+                ColumnLayout {
                     visible: root.tab === 2
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     spacing: 14
                     RowLayout {
                         Label { text: tr.t("login"); Layout.fillWidth: true }
+                        Label { text: tr.t(root.atLogin ? "on" : "off") }
                         Kit.ToggleSwitch { objectName: "login"; checked: root.atLogin; busy: change.running; onToggled: root.controlUnit(root.atLogin ? "disable" : "enable") }
+                    }
+                    RowLayout {
+                        Label { text: tr.t("tracking"); Layout.fillWidth: true }
+                        Label { text: tr.t(root.tracking ? "on" : "off") }
+                        Kit.ToggleSwitch { objectName: "tracking"; checked: root.tracking; busy: monitor.running; onToggled: root.trackingMode(root.tracking ? "off" : "on") }
                     }
                     RowLayout {
                         Label { text: tr.t("interval"); Layout.fillWidth: true }
