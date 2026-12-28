@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll the journal for standalone Blackbox crash notifications
+
+[Timer]
+OnActiveSec=5s
+OnUnitActiveSec=30s
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

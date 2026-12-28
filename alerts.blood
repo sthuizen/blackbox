@@ -54,9 +54,13 @@ priv fn due(mut d: Detector, a: Alerts, stamp: i64) -> bool {
 }
 
 priv fn notify_desktop(message: str) -> bool needs { std.sys.Process } {
+    desktop_notice("Blackbox · Sustained resource use", message)
+}
+
+priv fn desktop_notice(title: str, message: str) -> bool needs { std.sys.Process } {
     let cmd = std.sys.command("notify-send")
     std.sys.arg(mut cmd, "--app-name=Blackbox")
-    std.sys.arg(mut cmd, "Blackbox · Sustained resource use")
+    std.sys.arg(mut cmd, title)
     std.sys.arg(mut cmd, message)
     std.sys.timeout(mut cmd, 1000000000)
     let result: Option<std.sys.Output> = try std.sys.Process.run(cmd)

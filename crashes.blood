@@ -1,0 +1,189 @@
+namespace blackbox
+
+priv const CORE_ID: str = "fc2e22bc6ee647b6b90729ab34a250b1"
+priv const OOMD_ID: str = "d989611b15e44c9dbf31e3c81256e4ed"
+priv const OOM_ID: str = "fe6faa94e7774663a0da52717891d8ef"
+priv const SHUTDOWN_ID: str = "98268866d1d54a499c4e98921d93bc40"
+
+priv fn capture(program: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    std.sys.timeout(mut cmd, 3000000000)
+    let result: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    let .Some(out) = result else { return .None }
+    if out.stdout.len() > 2097152 { return .None }
+    .Some(out.stdout.clone())
+}
+
+@derive(std.Json)
+priv struct CrashEvent { kind: str, at: u64, recorded: u64 = 0, pid: u64 = 0, signal: u64 = 0, name: str = "" }
+
+priv fn journal_number(c: std.json.Cursor, key: str) -> u64 {
+    std.num.parse_u64(c.str_or(key, "") ?? "") ?? 0
+}
+
+priv fn journal_event(line: str, uid: str, names: bool) -> Option<CrashEvent> {
+    if line.len() > 16384 || uid.is_empty() { return .None }
+    let bytes = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(bytes)
+    let id = c.str_or("MESSAGE_ID", "") ?? ""
+    let writer = c.str_or("_UID", "") ?? ""
+    let recorded = journal_number(c, "__REALTIME_TIMESTAMP") / 1000000
+    if recorded < 1 || recorded > 6000000000 { return .None }
+    if id == CORE_ID {
+        let owner = c.str_or("COREDUMP_UID", writer) ?? ""
+        if owner != uid || (writer != uid && writer != "0" && (c.str_or("_COMM", "") ?? "") != "systemd-coredum") { return .None }
+        let pid = journal_number(c, "COREDUMP_PID")
+        let signal = journal_number(c, "COREDUMP_SIGNAL")
+        if pid < 1 || pid > 4194304 || signal > 64 { return .None }
+        let t = journal_number(c, "COREDUMP_TIMESTAMP") / 1000000
+        let at = if t > 0 && t <= recorded && recorded - t <= 86400 { t } else { recorded }
+        let name = if names { safe_exe(c.str_or("COREDUMP_EXE", "") ?? "") } else { "" }
+        return .Some(CrashEvent { kind: "crash", at, recorded, pid, signal, name: move name })
+    }
+    if (id == OOM_ID || id == OOMD_ID) && writer == uid {
+        let unit = c.str_or("USER_UNIT", "") ?? ""
+        if unit.ends_with(".slice") { return .None }
+        let kind = if id == OOM_ID { "oom" } else { "oomd" }
+        return .Some(CrashEvent { kind: move kind, at: recorded, recorded })
+    }
+    .None
+}
+
+priv fn events(since: u64, until: u64, names: bool) -> Option<Vec<CrashEvent>> needs { std.sys.Fs, std.sys.Process } {
+    let ids = status_fields(std.sys.Fs.read_text("/proc/self/status") ?? "", "\nUid:")
+    if ids.is_empty() { return .None }
+    let .Some(raw) = capture("journalctl", ["--quiet","--no-pager","--reverse","--lines=200","--output=json",
+        "--output-fields=MESSAGE_ID,_UID,_COMM,COREDUMP_UID,COREDUMP_TIMESTAMP,COREDUMP_PID,COREDUMP_SIGNAL,COREDUMP_EXE,USER_UNIT",
+        "--since=@$since","--until=@$until","MESSAGE_ID=$CORE_ID","MESSAGE_ID=$OOMD_ID","MESSAGE_ID=$OOM_ID"]) else { return .None }
+    let result: Vec<CrashEvent> = []
+    for line in raw.lines() {
+        if journal_event(line, ids[0], names) is .Some(event) { result.push(move event) }
+    }
+    .Some(move result)
+}
+
+priv fn prior_boot() -> Option<CrashEvent> needs { std.sys.Process } {
+    let .Some(raw) = capture("journalctl", ["--quiet","--no-pager","--boot=-1","--lines=1","--output=json","--output-fields=MESSAGE_ID"]) else { return .None }
+    let bytes = std.bytes.of_str(raw)
+    let at = journal_number(std.json.Cursor.new(bytes), "__REALTIME_TIMESTAMP") / 1000000
+    if at == 0 || at > 6000000000 { return .None }
+    let .Some(marker) = capture("journalctl", ["--quiet","--no-pager","--boot=-1","--lines=1","--output=json","--output-fields=MESSAGE_ID","_UID=0","MESSAGE_ID=$SHUTDOWN_ID"]) else { return .None }
+    let kind = if marker.trim().is_empty() { "unconfirmed" } else { "shutdown" }
+    .Some(CrashEvent { kind: move kind, at })
+}
+
+priv fn integration(dir: str) -> str needs { std.sys.Fs } {
+    let mode = std.sys.Fs.read_text("$dir/integration") ?? ""
+    if mode == "standalone" || mode == "omarchy" || mode == "off" { return move mode }
+    "auto"
+}
+
+priv fn native_watcher() -> bool needs { std.sys.Process } {
+    let status = capture("systemctl", ["--user","is-active","omarchy-crash-watch.service"]) ?? ""
+    status.trim() == "active"
+}
+
+priv fn resolved_mode(mode: str, active: bool) -> str needs { std.sys.Fs } {
+    if mode != "auto" { return mode.clone() }
+    if active || (std.sys.Fs.exists("/usr/share/omarchy/bin/omarchy-agent-crash") ?? false) { return "omarchy" }
+    "standalone"
+}
+
+priv fn pid_peaks(dir: str, first: i64, last: i64, pid: u64) -> AppHistory needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
+    let app = AppHistory { name: "" }
+    provide { sql.sqlite.Open("$dir/processes.sqlite", .{}) } {
+        let frames = sql.query_as<LeaderSlot>("SELECT slot,data FROM leaders WHERE slot BETWEEN ? AND ? AND length(data)<=2048 ORDER BY slot", [sql.int(first*2),sql.int(last*2+1)])?
+        for frame in frames {
+            let rows = std.json.decode<Vec<TaskRow>>(frame.data) ?? []
+            if rows.len() > 5 { continue }
+            for row in rows {
+                if row.pid == pid && row.cpu_bp >= -1 && row.cpu_bp <= 10000 && row.rss_kib <= 9007199254740991 {
+                    add_app(mut app, row, frame.slot/2, frame.slot/2)
+                }
+            }
+        }
+    }
+    move app
+}
+
+priv fn evidence(dir: str, at: u64, minutes: u64, pid: u64) -> u8 needs { std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if minutes == 0 || minutes > 60 || at > 6000000000 || at < minutes * 60 { return 2 }
+    // Never mix activity after the event into the preceding minute peaks.
+    let last = at.to_i64()/60 - 1
+    let first = last - minutes.to_i64() + 1
+    let rows: Vec<Peak> = []
+    if std.sys.Fs.exists("$dir/history.sqlite")? {
+        let .Ok(data) = try timeline(dir, first, last, 1) else {
+            std.sys.Stdio.eprintln("Cannot read Blackbox history")
+            return 1
+        }
+        rows = move data
+    }
+    let matching: Option<AppHistory> = .None
+    if pid > 0 && monitoring(dir) && std.sys.Fs.exists("$dir/processes.sqlite")? {
+        matching = try pid_peaks(dir, first, last, pid)
+    }
+    let warnings: i64 = -1
+    let since = first * 60
+    if capture("journalctl", ["--quiet","--no-pager","--priority=warning","--lines=51","--output=json","--output-fields=PRIORITY","--since=@$since","--until=@$at"]) is .Some(log) {
+        warnings = 0
+        for line in log.lines() { if line.starts_with("{") { warnings += 1 } }
+    }
+    std.sys.Stdio.write_out("{\"at\":$at,\"first\":$first,\"minutes\":$minutes,\"warnings\":$warnings,\"pid\":$pid,\"matching\":${std.json.encode(matching)},\"samples\":${std.json.encode(rows)}}\n")?
+    0
+}
+
+priv fn crash_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let dir = state_dir()
+    if dir.is_empty() { return 1 }
+    if args[0] == "--evidence" {
+        if args.len() < 2 || args.len() > 4 { return 2 }
+        let pid = number(args,3)
+        if args.len() == 4 && (pid == 0 || pid > 4194304) { return 2 }
+        return evidence(dir, number(args,1), if args.len() >= 3 { number(args,2) } else { 5 }, pid)?
+    }
+    if args[0] == "--integration" {
+        if args.len() > 2 { return 2 }
+        if args.len() == 2 {
+            let m = args[1]
+            if m != "auto" && m != "omarchy" && m != "standalone" && m != "off" { return 2 }
+            ensure_private(dir)?
+            std.sys.Fs.write_atomic("$dir/integration", m)?
+        }
+    }
+    let mode = integration(dir)
+    let active = native_watcher()
+    let route = resolved_mode(mode, active)
+    let info = "\"mode\":\"$mode\",\"route\":\"$route\",\"watcher\":$active"
+    if args[0] == "--integration" {
+        std.sys.Stdio.write_out("{$info}\n")?
+        return 0
+    }
+    let now = (std.sys.Clock.wall().ns / 1000000000).to_u64()
+    if args[0] == "--check-crashes" {
+        if args.len() != 1 { return 2 }
+        ensure_private(dir)?
+        let path = "$dir/crash-check"
+        let previous = std.num.parse_u64(std.sys.Fs.read_text(path) ?? "") ?? 0
+        if route == "standalone" && !active && previous > 0 && now > previous && now - previous <= 180 {
+            let .Some(found) = events(previous, now, false) else { return 1 }
+            let count: u64 = 0
+            for event in found { if event.recorded >= previous && event.recorded < now { count += 1 } }
+            if count > 0 && !desktop_notice("Blackbox · Crash or memory kill", "New journal events: $count. Run blackbox --crashes for details.") {
+                std.sys.Stdio.eprintln("Cannot deliver Blackbox crash notification")
+            }
+        }
+        std.sys.Fs.write_atomic(path, "$now")?
+        return 0
+    }
+    let minutes = if args.len() == 2 { number(args,1) } else { 1440 }
+    if args.len() > 2 || minutes < 1 || minutes > 43200 { return 2 }
+    let .Some(found) = events(now - minutes * 60, now, monitoring(dir)) else {
+        std.sys.Stdio.eprintln("Cannot read systemd journal. Check journalctl and journal access.")
+        return 1
+    }
+    let boot = prior_boot()
+    std.sys.Stdio.write_out("{$info,\"events\":${std.json.encode(found)},\"previous_boot\":${std.json.encode(boot)}}\n")?
+    0
+}

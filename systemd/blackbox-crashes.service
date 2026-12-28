@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for new Blackbox crash and OOM notifications
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/blackbox --check-crashes
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStartSec=12

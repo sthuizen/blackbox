@@ -1,0 +1,21 @@
+namespace blackbox
+
+test "crash time precedes journal delivery and executable visibility is optional" {
+    let line = "{\"MESSAGE_ID\":\"$CORE_ID\",\"_UID\":\"0\",\"COREDUMP_UID\":\"1000\",\"COREDUMP_TIMESTAMP\":\"1700000000000000\",\"__REALTIME_TIMESTAMP\":\"1700000011000000\",\"COREDUMP_EXE\":\"/private/demo\",\"COREDUMP_PID\":\"42\",\"COREDUMP_SIGNAL\":\"11\"}"
+    assert journal_event(line, "1001", true).is_none()
+    let event = journal_event(line, "1000", true).unwrap_or(CrashEvent { kind: "", at: 0 })
+    assert event.name == "demo" && event.signal == 11 && event.pid == 42
+    assert event.at == 1700000000 && event.recorded == 1700000011
+    let hidden = journal_event(line, "1000", false).unwrap_or(CrashEvent { kind: "", at: 0 })
+    assert hidden.kind == "crash" && hidden.name.is_empty()
+}
+
+test "OOM ignores propagated slices, unrelated users and malformed timestamps" {
+    let line = "{\"MESSAGE_ID\":\"$OOM_ID\",\"_UID\":\"1000\",\"__REALTIME_TIMESTAMP\":\"1700000000000000\",\"USER_UNIT\":\"demo.scope\"}"
+    assert journal_event(line, "1000", false).is_some()
+    assert journal_event(line.replace(OOM_ID, OOMD_ID), "1000", false).is_some()
+    assert journal_event(line.replace("scope","slice"), "1000", false).is_none()
+    assert journal_event(line, "1001", false).is_none()
+    assert journal_event(line.replace("1700000000000000","-1"), "1000", false).is_none()
+    assert journal_event("broken", "1000", true).is_none()
+}
