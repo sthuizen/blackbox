@@ -1,0 +1,126 @@
+namespace blackbox
+
+@derive(std.Json)
+priv struct MetricBaseline {
+    metric: str, samples: u64, observed: u64 = 0, median: i64 = -1, mad: i64 = -1,
+    p95: i64 = -1, threshold: i64 = -1, flagged: u64 = 0,
+}
+
+@derive(std.Json)
+priv struct Excursion { metric: str, first: i64, last: i64, minute: i64, peak: i64 }
+
+@derive(std.Json)
+priv struct Detection {
+    first: i64, last: i64, baseline_first: i64, recorded: u64 = 0,
+    baselines: Vec<MetricBaseline> = [], total: u64 = 0, events: Vec<Excursion> = [],
+}
+
+priv fn peak_value(p: Peak, key: str) -> i64 {
+    let v = match key {
+        "cpu" => p.cpu, "ram" => p.ram, "gpu" => p.gpu, "temp" => p.temp,
+        "power" => p.power, "rx" => p.rx, "tx" => p.tx, "rd" => p.rd, "wr" => p.wr,
+        _ => -1,
+    }
+    let limit: i64 = match key {
+        "cpu" => 100, "ram" => 100, "gpu" => 100, "temp" => 200, "power" => 1000000,
+        _ => 4000000000000,
+    }
+    if v > limit { -1 } else { v }
+}
+
+priv fn minimum_rise(key: str) -> i64 {
+    match key {
+        "cpu" => 15, "ram" => 5, "gpu" => 15, "temp" => 8, "power" => 5000,
+        "rd" => 10485760, "wr" => 10485760, _ => 1048576,
+    }
+}
+
+priv fn order_values(mut values: Vec<i64>) {
+    values.sort_by { a,b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+}
+
+priv fn middle(values: Vec<i64>) -> i64 {
+    let n = values.len()
+    (values[(n-1)/2]+values[n/2])/2
+}
+
+// Fit once per metric, using only minutes strictly before the review window.
+priv fn reference(rows: Vec<Peak>, key: str, first: i64) -> MetricBaseline {
+    let values: Vec<i64> = []
+    for row in rows {
+        if row.minute >= first { break }
+        if row.minute < first-1440 { continue }
+        let v = peak_value(row,key)
+        if v >= 0 { values.push(v) }
+    }
+    let n = values.len()
+    let base = MetricBaseline { metric: key.clone(), samples: n }
+    if n < 60 { return move base }
+    order_values(mut values)
+    base.median = middle(values)
+    base.p95 = values[(95*n-1)/100]
+    let deviations: Vec<i64> = []
+    for x in values {
+        deviations.push(if x >= base.median { x-base.median } else { base.median-x })
+    }
+    order_values(mut deviations)
+    base.mad = middle(deviations)
+    base.threshold = std.num.max(base.p95+1, base.median+std.num.max(6*base.mad,minimum_rise(key)))
+    move base
+}
+
+priv fn detect_anomalies(rows: Vec<Peak>, first: i64, last: i64) -> Detection {
+    let result = Detection { first, last, baseline_first: first-1440 }
+    for row in rows {
+        if row.minute >= first && row.minute <= last { result.recorded += 1 }
+    }
+    for key in ["cpu","ram","gpu","temp","power","rx","tx","rd","wr"] {
+        let base = reference(rows,key,first)
+        for row in rows {
+            if row.minute < first || row.minute > last { continue }
+            let value = peak_value(row,key)
+            if value < 0 { continue }
+            base.observed += 1
+            if base.threshold < 0 || value < base.threshold { continue }
+            base.flagged += 1
+            let n = result.events.len()
+            if n > 0 && result.events[n-1].metric == key && result.events[n-1].last+1 == row.minute {
+                result.events[n-1].last = row.minute
+                if value >= result.events[n-1].peak {
+                    result.events[n-1].minute = row.minute
+                    result.events[n-1].peak = value
+                }
+            } else {
+                result.events.push(Excursion { metric: key.clone(), first: row.minute, last: row.minute, minute: row.minute, peak: value })
+            }
+        }
+        result.baselines.push(move base)
+    }
+    result.events.sort_by { a,b =>
+        if a.last > b.last { .Less } else if a.last < b.last { .Greater } else { .Equal }
+    }
+    result.total = result.events.len()
+    if result.total > 200 { result.events = result.events.slice(0,200) }
+    move result
+}
+
+priv fn anomaly_cli(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let span = if args.len() > 1 { number(args,1) } else { 60 }
+    let offset = if args.len() > 2 { std.num.parse_u64(args[2]) ?? std.u64.MAX } else { 0 }
+    if args.len() > 3 || span == 0 || span > 1440 || offset > 43200-span { return 2 }
+    let dir = state_dir()
+    if dir.is_empty() { return 1 }
+    let last = now_minute()-1-offset.to_i64()
+    let first = last-span.to_i64()+1
+    let rows: Vec<Peak> = []
+    if std.sys.Fs.exists("$dir/history.sqlite")? {
+        let .Ok(data) = try timeline(dir,first-1440,last,1) else {
+            std.sys.Stdio.eprintln("Cannot query Blackbox history")
+            return 1
+        }
+        rows = move data
+    }
+    let result = detect_anomalies(rows,first,last)
+    std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+    0
+}

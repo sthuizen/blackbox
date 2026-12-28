@@ -1,0 +1,33 @@
+namespace blackbox
+
+test "flat baselines require a meaningful rise and skip missing sensors" {
+    let rows: Vec<Peak> = []
+    for i in 0..60 { rows.push(Peak { minute: i.to_i64(), cpu: 20, rx: 0 }) }
+    rows.push(Peak { minute: 60, cpu: 34, rx: 512 })
+    rows.push(Peak { minute: 61, cpu: 35, rx: 1048576 })
+    let r = detect_anomalies(rows,60,61)
+    assert r.baselines[0].threshold == 35 && r.baselines[0].mad == 0
+    assert r.baselines[1].threshold == -1 && r.baselines[1].samples == 0
+    assert r.total == 2 && r.baselines[0].flagged == 1
+}
+
+test "spikes do not train their own reference and gaps split consecutive minutes" {
+    let rows: Vec<Peak> = []
+    for i in 0..60 { rows.push(Peak { minute: i.to_i64(), cpu: 10 }) }
+    for i in 60..120 {
+        if i != 64 { rows.push(Peak { minute: i.to_i64(), cpu: 80 }) }
+    }
+    let r = detect_anomalies(rows,60,119)
+    assert r.baselines[0].samples == 60 && r.baselines[0].median == 10
+    assert r.total == 2 && r.events[0].first == 65 && r.events[0].last == 119
+    assert r.events[1].minute == 63 && r.recorded == 59
+}
+
+test "sparse and invalid data cannot establish a baseline" {
+    let rows: Vec<Peak> = []
+    for i in 0..59 { rows.push(Peak { minute: i.to_i64(), ram: 50 }) }
+    rows.push(Peak { minute: 59, ram: 101 })
+    rows.push(Peak { minute: 60, ram: 99 })
+    let r = detect_anomalies(rows,60,60)
+    assert r.baselines[1].samples == 59 && r.baselines[1].observed == 1 && r.total == 0
+}
