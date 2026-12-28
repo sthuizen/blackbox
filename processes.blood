@@ -1,0 +1,102 @@
+namespace blackbox
+
+// Linux /proc/<pid>/stat encloses the task name in parentheses. Names can
+// themselves contain spaces, parentheses and newlines. Never store that field.
+@derive(Copy)
+priv struct Ticks { start: u64, used: u64 }
+
+priv fn proc_ticks(raw: str) -> Option<Ticks> {
+    let end = std.text.rfind(raw, ") ") ?? raw.len()
+    if end >= raw.len() { return .None }
+    let fields = raw[end + 2..].clone().split(" ")
+    if fields.len() < 20 { return .None }
+    let user = std.num.parse_u64(fields[11]) ?? std.u64.MAX
+    let kernel = std.num.parse_u64(fields[12]) ?? std.u64.MAX
+    let start = std.num.parse_u64(fields[19]) ?? std.u64.MAX
+    if start == std.u64.MAX || user >= std.u64.MAX - kernel { return .None }
+    .Some(Ticks { start, used: user + kernel })
+}
+
+// Whole-machine share in hundredths of a percent, consistent with the CPU
+// graph. Unknown deltas are distinct from observed zero usage.
+priv fn cpu_share(old: Option<Ticks>, cur: Ticks, total: u64) -> i64 {
+    let .Some(a) = old else { return -1 }
+    if a.start != cur.start || a.used > cur.used || total == 0 { return -1 }
+    let n = std.num.min(cur.used - a.used, total)
+    if total > std.u64.MAX / 10001 { return -1 }
+    ((n * 10000 + total / 2) / total).to_i64()
+}
+
+priv fn status_fields(raw: str, key: str) -> Vec<str> {
+    let at = raw.find(key) ?? raw.len()
+    if at >= raw.len() { return [] }
+    let tail = raw[at + key.len()..]
+    let end = tail.find("\n") ?? tail.len()
+    words(tail[0..end])
+}
+
+priv fn own_rss(raw: str, uid: str) -> Option<u64> {
+    let ids = status_fields(raw, "\nUid:")
+    if ids.len() < 2 || ids[0] != uid || ids[1] != uid { return .None }
+    let rss = status_fields(raw, "\nVmRSS:")
+    if rss.len() < 2 || rss[1] != "kB" { return .None }
+    .Some(number(rss, 0))
+}
+
+priv fn safe_exe(path: str) -> str {
+    let name = std.path.file_name(path) ?? ""
+    if !path.starts_with("/") || name.is_empty() || name.len() > 64 { return "unknown" }
+    for c in name.chars() {
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { continue }
+        if c != '.' && c != '_' && c != '-' && c != '+' { return "unknown" }
+    }
+    move name
+}
+
+@derive(std.Json)
+priv struct TaskRow { pid: u64, name: str, cpu_bp: i64, rss_kib: u64 }
+
+priv struct Scan {
+    total: u64 = 0,
+    tasks: Map<u64, Ticks> = Map.new(),
+}
+
+priv fn scan_tasks(mut scan: Scan, total: u64) -> Vec<TaskRow> needs { std.sys.Fs } {
+    let rows: Vec<TaskRow> = []
+    let ids = status_fields(std.sys.Fs.read_text("/proc/self/status") ?? "", "\nUid:")
+    if ids.is_empty() { return move rows }
+    let delta = if total > scan.total { total - scan.total } else { 0 }
+    let next: Map<u64, Ticks> = Map.new()
+    let entries = std.sys.Fs.list("/proc") ?? []
+    for entry in entries {
+        let pid = std.num.parse_u64(entry.name) ?? 0
+        if pid == 0 { continue }
+        let dir = "/proc/$pid"
+        let exe = std.sys.Fs.read_link("$dir/exe") ?? ""
+        if exe.is_empty() { continue }
+        let status = std.sys.Fs.read_text("$dir/status") ?? ""
+        let .Some(rss) = own_rss(status, ids[0]) else { continue }
+        let .Some(ticks) = proc_ticks(std.sys.Fs.read_text("$dir/stat") ?? "") else { continue }
+        let share = cpu_share(scan.tasks.lookup(pid), ticks, delta)
+        next.insert(pid, ticks)
+        rows.push(TaskRow { pid, name: safe_exe(exe), cpu_bp: share, rss_kib: rss })
+        if rows.len() >= 4096 { break }
+    }
+    scan.tasks = move next
+    scan.total = total
+    move rows
+}
+
+priv fn ranked(mut rows: Vec<TaskRow>, memory_rank: bool) -> str {
+    rows.sort_by { a, b =>
+        let x = if memory_rank { a.rss_kib.to_i64() } else { a.cpu_bp }
+        let y = if memory_rank { b.rss_kib.to_i64() } else { b.cpu_bp }
+        if x > y || (x == y && a.pid < b.pid) { .Less } else if x == y && a.pid == b.pid { .Equal } else { .Greater }
+    }
+    let count: u64 = 0
+    for row in rows {
+        if count == 5 || (!memory_rank && row.cpu_bp <= 0) { break }
+        count += 1
+    }
+    std.json.encode(rows.slice(0, count))
+}

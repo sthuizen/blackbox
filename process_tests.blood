@@ -1,0 +1,39 @@
+namespace blackbox
+
+test "stat parsing ignores hostile comm and never counts child CPU ticks" {
+    let raw = "51 (one ) two\nthree) R 1 2 3 4 5 6 7 8 9 10 120 45 500 20 1 2 3 4 8500 91"
+    let t = proc_ticks(raw).unwrap_or(Ticks { start: 0, used: 0 })
+    assert t.start == 8500
+    assert t.used == 165
+    assert proc_ticks("3 (broken)").is_none()
+    assert proc_ticks("1 (a) S 2").is_none()
+}
+
+test "CPU share uses machine capacity and guards PID reuse and resets" {
+    let before = Ticks { start: 1, used: 100 }
+    assert cpu_share(.Some(before), Ticks { start: 1, used: 125 }, 200) == 1250
+    assert cpu_share(.Some(before), Ticks { start: 2, used: 420 }, 200) == -1
+    assert cpu_share(.Some(before), Ticks { start: 1, used: 1 }, 200) == -1
+    assert cpu_share(.None, before, 200) == -1
+    assert cpu_share(.Some(before), before, 200) == 0
+    assert cpu_share(.Some(before), before, 0) == -1
+}
+
+test "process metadata omits paths and filters foreign identities" {
+    assert safe_exe("/opt/private/bin/my-app.2") == "my-app.2"
+    assert safe_exe("/opt/<img>") == "unknown"
+    assert safe_exe("/opt/a\nb") == "unknown"
+    let status = "Name:\tx\nUid:\t101\t101\t101\t101\nVmRSS:\t 1234 kB\n"
+    assert own_rss(status, "101") == .Some(1234)
+    assert own_rss(status, "100").is_none()
+    assert own_rss("x\nUid: 101 0 0 0\nVmRSS: 4 kB", "101").is_none()
+}
+
+test "ranked snapshots are bounded and sort by the requested metric" {
+    let rows: Vec<TaskRow> = []
+    for n in 1..9 { rows.push(TaskRow { pid: n, name: "mock", cpu_bp: n.to_i64(), rss_kib: 10 - n }) }
+    let cpu = std.json.decode<Vec<TaskRow>>(ranked(mut rows, false))?
+    let ram = std.json.decode<Vec<TaskRow>>(ranked(mut rows, true))?
+    assert cpu.len() == 5 && cpu[0].pid == 8
+    assert ram.len() == 5 && ram[0].pid == 1
+}

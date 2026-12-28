@@ -84,6 +84,8 @@ priv fn recorder(dir: str, cfg: Config) -> u8 needs { std.sys.Fs, std.sys.Clock,
     let last_saved: u64 = 0
     let warned = false
     let prev = sample()
+    let monitor = Monitor { enabled: monitoring(dir) }
+    if monitor.enabled { start_scan(mut monitor, prev) }
     let synced = prev.tick
     let left = cfg.count
     loop {
@@ -98,23 +100,33 @@ priv fn recorder(dir: str, cfg: Config) -> u8 needs { std.sys.Fs, std.sys.Clock,
             std.sys.Stdio.eprintln("Blackbox could not sample /proc")
             return 1
         }
+        let enabled = monitoring(dir)
+        if enabled != monitor.enabled {
+            monitor = Monitor { enabled }
+            if enabled { start_scan(mut monitor, cur) }
+        }
         let r = reading(prev, cur)
         let line = std.json.encode(r)
         let flush = left == 1 || cur.tick - synced >= 30000000000
         append_line(dir, "$line\n", flush)?
         if flush { synced = cur.tick }
-        let minute = now_minute()
+        let stamp = std.sys.Clock.wall().ns / 1000000
+        let minute = stamp / 60000
         if peak.minute != minute {
             if peak.minute >= 0 && !(try archive(dir, peak, prefs.days)).is_ok() {
                 std.sys.Stdio.eprintln("Blackbox missed a final archive update")
             }
+            if peak.minute >= 0 || !monitor.enabled { flush_tasks(mut monitor, dir, minute, prefs.days, true) }
+            monitor.best = TaskPeaks { minute }
             peak = Peak { minute }
             last_saved = 0
         }
         observe(mut peak, r, hw)
+        update_tasks(mut monitor, cur, r, stamp, left == 1)
         if last_saved == 0 || cur.tick - last_saved >= 10000000000 || left == 1 {
             let ok = (try archive(dir, peak, prefs.days)).is_ok()
             if !ok && !warned { std.sys.Stdio.eprintln("Blackbox archive unavailable. Raw recording continues.") }
+            flush_tasks(mut monitor, dir, minute, prefs.days, false)
             warned = !ok
             last_saved = cur.tick
         }

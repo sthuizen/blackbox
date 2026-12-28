@@ -1,0 +1,10 @@
+[Unit]
+Description=Sample local Blackbox recorder health
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/blackbox-stability --sample
+UMask=0077
+Nice=15
+NoNewPrivileges=yes
+TimeoutStartSec=40

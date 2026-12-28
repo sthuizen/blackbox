@@ -1,5 +1,5 @@
 [Unit]
-Description=Blackbox aggregate system recorder
+Description=Blackbox system recorder
 StartLimitIntervalSec=60
 StartLimitBurst=4
 

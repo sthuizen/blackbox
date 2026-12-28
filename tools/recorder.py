@@ -98,3 +98,8 @@ with tempfile.TemporaryDirectory() as root:
     if "--measure" in sys.argv:
         measure(1000)
         measure(100)
+        print("Process tracking enabled")
+        run("--process-monitor", "on")
+        measure(1000)
+        measure(100)
+        print("Process archive bytes", (folder / "processes.sqlite").stat().st_size)

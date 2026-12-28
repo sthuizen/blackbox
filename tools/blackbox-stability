@@ -1,0 +1,158 @@
+#!/usr/bin/python3
+"""Local, independent recorder observations. Never store process identities or log payloads."""
+import argparse
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import sqlite3
+import statistics
+import subprocess
+import time
+
+home = Path.home()
+state = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state")
+root = (state if state.is_absolute() else home / ".local/state") / "blackbox"
+directory = root / "stability"
+milestones = (24, 72, 168)
+
+
+def service():
+    keys = "ActiveState,InvocationID,MainPID,CPUUsageNSec,NRestarts"
+    result = subprocess.run(["systemctl", "--user", "show", "blackbox.service", "-p", keys],
+                            text=True, capture_output=True, timeout=8)
+    fields = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    return fields
+
+
+def query_ms():
+    start = time.perf_counter()
+    try:
+        result = subprocess.run([str(home / ".local/bin/blackbox"), "--timeline", "1440"],
+                                timeout=10, capture_output=True, check=True)
+        rows = json.loads(result.stdout)
+        if rows:
+            return round((time.perf_counter() - start) * 1000, 2)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def gaps(since, now):
+    # Bounded tail, including the other segment when a rollover crossed this poll.
+    stamps = set()
+    for filename in ("current.jsonl", "previous.jsonl"):
+        try:
+            with (root / filename).open("rb") as f:
+                f.seek(max(0, os.fstat(f.fileno()).st_size - 2097152))
+                for line in f:
+                    if not line.endswith(b"\n"):
+                        continue
+                    try:
+                        stamp = dt.datetime.fromisoformat(json.loads(line)["time"]).timestamp()
+                        if since < stamp <= now:
+                            stamps.add(stamp)
+                    except (KeyError, ValueError, TypeError, OverflowError):
+                        continue
+        except OSError:
+            pass
+        if stamps and min(stamps) <= since + 1.5:
+            break
+    return sorted(stamps)
+
+
+def observe(prev):
+    unit = service()
+    now = time.time()
+    inv = unit.get("InvocationID", "")
+    pid = int(unit.get("MainPID") or 0)
+    try:
+        status = Path(f"/proc/{pid}/status").read_text()
+        rss = int(status.split("VmRSS:")[1].split()[0])
+    except (OSError, IndexError, ValueError):
+        rss = None
+    cpu_ns = unit.get("CPUUsageNSec", "")
+    cpu_ns = int(cpu_ns) if cpu_ns.isdecimal() else None
+    cpu = None
+    mono = time.monotonic()
+    if (prev and inv and prev["invocation"] == inv and cpu_ns is not None
+            and prev["cpu_ns"] is not None and cpu_ns >= prev["cpu_ns"] and mono > prev["mono"]):
+        cpu = round((cpu_ns - prev["cpu_ns"]) / 1e7 / (mono - prev["mono"]), 4)
+
+    def size(name):
+        try:
+            return (root / name).stat().st_size
+        except OSError:
+            return 0
+
+    last = prev.get("last_sample") if prev else None
+    stamps = gaps(max(last or now - 300, now - 900), now)
+    times = ([last] if last else []) + stamps
+    latest = times[-1] if times else None
+    longest = max([b-a for a,b in zip(times,times[1:])] + [now - (latest or now)])
+    return dict(at=now, mono=mono, invocation=inv, state=unit.get("ActiveState", "unknown"),
+                restarts=int(unit.get("NRestarts") or 0), rss_kib=rss, cpu_ns=cpu_ns,
+                cpu_pct=cpu, last_sample=latest, samples=len(stamps), gap_s=round(longest,2),
+                raw_bytes=size("current.jsonl")+size("previous.jsonl"),
+                history_bytes=size("history.sqlite")+size("history.sqlite-wal"),
+                process_bytes=size("processes.sqlite")+size("processes.sqlite-wal"),
+                query_ms=query_ms() if pid else None)
+
+
+def summary(rows):
+    first, last = rows[0], rows[-1]
+
+    def series(name):
+        values = [r[name] for r in rows if r[name] is not None]
+        if not values:
+            return None
+        return dict(first=values[0], last=values[-1], max=max(values),
+                    median=round(statistics.median(values), 4))
+
+    def utc(ts):
+        return dt.datetime.fromtimestamp(ts, dt.timezone.utc).isoformat(timespec="seconds")
+
+    return dict(start=utc(first["at"]), end=utc(last["at"]),
+                hours=round((last["at"]-first["at"])/3600, 2), observations=len(rows),
+                inactive_checks=sum(r["state"] != "active" for r in rows),
+                service_changes=sum(a["invocation"] != b["invocation"] for a,b in zip(rows,rows[1:])),
+                max_systemd_restarts=max(r["restarts"] for r in rows),
+                failed_queries=sum(r["query_ms"] is None and r["state"] == "active" for r in rows),
+                empty_checks=sum(r["samples"] == 0 for r in rows),
+                longest_sample_gap_s=max(r["gap_s"] for r in rows),
+                longest_observer_gap_s=round(max((b["at"]-a["at"] for a,b in zip(rows,rows[1:])), default=0),2),
+                **{key: series(key) for key in ("rss_kib","cpu_pct","raw_bytes","history_bytes","process_bytes","query_ms")})
+
+
+def save(db, point):
+    db.execute("INSERT INTO checks(data) VALUES (?)", (json.dumps(point),))
+    db.execute("DELETE FROM checks WHERE id <= (SELECT max(id) FROM checks) - 2304")
+    rows = [json.loads(r[0]) for r in db.execute("SELECT data FROM checks ORDER BY id")]
+    for hours in milestones:
+        path = directory / f"{hours}h.json"
+        if not path.exists() and point["at"] - rows[0]["at"] >= hours * 3600:
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(summary(rows), indent=2) + "\n")
+            tmp.replace(path)
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sample", action="store_true", help="append one observation")
+    args = parser.parse_args()
+    os.umask(0o077)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with sqlite3.connect(directory / "checks.sqlite") as db:
+        db.execute("CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+        rows = [json.loads(r[0]) for r in db.execute("SELECT data FROM checks ORDER BY id")]
+        if args.sample:
+            save(db, observe(rows[-1] if rows else None))
+        elif rows:
+            print(json.dumps(summary(rows), indent=2))
+        else:
+            print("Awaiting first observation.")
+
+
+if __name__ == "__main__":
+    main()
