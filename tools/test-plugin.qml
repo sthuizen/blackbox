@@ -264,6 +264,25 @@ ShellRoot {
                     break
                 case 47:
                     if (test.ready(button("exportPage").saved.endsWith(".html"))) {
+                        button("exportBack").clicked()
+                        button("openCaptures").clicked()
+                    }
+                    break
+                case 48:
+                    if (test.ready(button("capturePage").marks.length===1)) button("captureRow0").clicked()
+                    break
+                case 49:
+                    if (test.ready(button("replayPage").seconds && button("replayPage").count===121)) {
+                        button("replayFocus").clicked()
+                        if (!button("replayPage").marked || button("replayPage").frame.cpu!==95) console.log("TEST FAILED focus")
+                        button("replayPrev").clicked()
+                        if (button("replayPage").frame!==null) console.log("TEST FAILED gap")
+                        button("replayNext").clicked()
+                        button("replayInspect").clicked()
+                    }
+                    break
+                case 50:
+                    if (test.ready(p.held && p.point?.cpu===95 && p.tab===0)) {
                         if (p.clean([{minute:1,cpu:"<img>"}]).length !== 0) console.log("TEST FAILED input")
                         else console.log("TEST PASSED")
                         Qt.quit()

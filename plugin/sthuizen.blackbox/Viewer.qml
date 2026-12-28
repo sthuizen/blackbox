@@ -53,7 +53,7 @@ Item {
     property int returnTab: 0
     property int fixedEnd: 0
     function replay(at,key,width) {
-        if (at<1 || at>Math.floor(Date.now()/60000)) return
+        if (at<1 || at>Math.floor(Date.now()/(width===0 ? 1000 : 60000))) return
         returnTab=tab
         tab=8
         replayPage.start(at,key,width)
@@ -649,6 +649,11 @@ Item {
                     RowLayout {
                         Label { text: tr.t("evidence"); Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         Chip {
+                            objectName: "openCaptures"
+                            text: tr.t("captures")
+                            onClicked: { root.tab=10; capturePage.stopped=false; capturePage.refresh() }
+                        }
+                        Chip {
                             objectName: "openAnomalies"
                             text: tr.t("anomalies")
                             primary: true
@@ -693,6 +698,17 @@ Item {
                     Layout.fillHeight: true
                     onVisibleChanged: if (!visible) reset()
                     onBack: { root.tab=root.exportParent; root.refresh() }
+                }
+                Captures {
+                    id: capturePage
+                    objectName: "capturePage"
+                    viewer: root
+                    strings: tr
+                    visible: root.tab===10
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    onBack: {root.tab=1;root.refresh()}
+                    onInspect: stamp=>root.replay(stamp,"cpu",0)
                 }
                 Replay {
                     id: replayPage

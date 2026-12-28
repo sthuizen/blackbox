@@ -1,4 +1,11 @@
 {
+  "captures": "Captures", "captureTitle": "One-second captures", "manualCapture": "Capture now",
+  "captureHelp": "Open a capture to inspect 60 seconds before and after the trigger. The capture service saves sustained incidents automatically.",
+  "captureRetention": "Up to 128 triggers within your retention period. Missing seconds stay blank. Times are local.",
+  "captureEmpty": "No retained captures. Start blackbox-capture.service and choose Capture now to try it.",
+  "captureError": "Could not load captures.", "captureStopped": "Could not start capture. Check blackbox-capture.service and storage permissions.",
+  "manualMark": "Manual capture", "stillCapturing": "Collecting…", "secondMode": "1 s samples · ±60 s",
+  "relativeSeconds": "%1 s from focus", "secondHint": "1× plays one second per second. Refresh for newly collected readings. Inspect minute opens the minute archive. Gaps mean no sample.",
   "export": "Export", "exportTitle": "Export diagnostics", "exportSave": "Save file", "exportFolder": "Open folder",
   "exportCore": "Included by default · Relative minutes, bucket length, sustained incident count, CPU, RAM and GPU peaks.",
   "exportCount": "%1 rows · up to %2 min each", "exportExtras": "Optional details", "exportSample": "Preview · first row",

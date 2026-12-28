@@ -9,7 +9,7 @@ assert manifest["id"] == folder.name
 for filename in manifest["entryPoints"].values():
     assert (folder / filename).is_file()
 widget = (folder / "BarWidget.qml").read_text()
-viewer = (folder / "Viewer.qml").read_text() + (folder / "Explorer.qml").read_text() + (folder / "Crashes.qml").read_text() + (folder / "Hardware.qml").read_text() + (folder / "Activity.qml").read_text() + (folder / "Boot.qml").read_text() + (folder / "Anomalies.qml").read_text() + (folder / "Replay.qml").read_text() + (folder / "Export.qml").read_text()
+viewer = (folder / "Viewer.qml").read_text() + (folder / "Explorer.qml").read_text() + (folder / "Crashes.qml").read_text() + (folder / "Hardware.qml").read_text() + (folder / "Activity.qml").read_text() + (folder / "Boot.qml").read_text() + (folder / "Anomalies.qml").read_text() + (folder / "Replay.qml").read_text() + (folder / "Export.qml").read_text() + (folder / "Captures.qml").read_text()
 strings = json.loads((folder / "i18n/en.json").read_text())
 assert all("<" not in s and ">" not in s for s in strings.values())
 assert set(re.findall(r'tr\.t\("([a-zA-Z]+)"', viewer)) <= strings.keys()

@@ -18,7 +18,7 @@ Weeks are planning estimates from the start of phase 9. The 30-day trial is a re
 | 16 | Shipped | High minute peaks against local 24-hour baselines, per-metric coverage and timeline inspection |
 | 17 | Shipped | Pointer and selection zoom, synchronized minute replay, sustained incident markers and timeline inspection |
 | 18 | Shipped | Redactable HTML, CSV and JSON exports, field previews and private local saves |
-| 19 | Week 6 | High-resolution capture around incidents |
+| 19 | Shipped | One-second incident and manual capture, 60 seconds of context on either side, synchronized replay and bounded retention |
 | 20 | Week 6 | Compare equivalent Blood, Rust and C collectors |
 | 21 | Week 7 | Security review, stress and recovery tests, 30-day assessment |
 | 22 | Week 8 | Target v1.0, Arch packaging, AUR, automated releases and Omarchy proposal |

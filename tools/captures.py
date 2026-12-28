@@ -30,18 +30,23 @@ with tempfile.TemporaryDirectory() as tmp:
         with sqlite3.connect(archive) as db:
             assert db.execute("SELECT count(*) FROM samples").fetchone()[0] == 0
         manual = run("--capture-now")
-        time.sleep(2)
-        stamp = int(time.time())
+        # Only this disposable recorder has a low threshold. No notification.
+        run("--configure", 100, 7, 1)
+        run("--alerts", "off", 1, 60)
+        run("--record", "--count", 17)
         with sqlite3.connect(root/"history.sqlite") as db:
-            db.execute("CREATE TABLE incidents(stamp INTEGER PRIMARY KEY,message TEXT)")
-            db.execute("INSERT INTO incidents VALUES(?,?)", (stamp*1000+42, "private"))
+            triggers = db.execute("SELECT stamp/1000, message FROM incidents ORDER BY stamp").fetchall()
+            assert any("RAM" in msg for _, msg in triggers)
+            stamp = triggers[0][0]
+            db.execute("UPDATE incidents SET message='private'")
         assert worker.wait(timeout=12) == 0
     finally:
         if worker.poll() is None:
             worker.terminate()
             worker.wait()
     run("--capture-now", code=1)
-    assert run("--captures") == [{"stamp": stamp, "manual": 0}, {"stamp": manual, "manual": 1}]
+    assert run("--captures") == [{"stamp": t, "manual": 0} for t in sorted(
+        {s for s, _ in triggers}, reverse=True)] + [{"stamp": manual, "manual": 1}]
     r = run("--capture", stamp)
     times = [p["second"] for p in r["samples"]]
     assert r["focus"] == stamp and min(times) < stamp < max(times)

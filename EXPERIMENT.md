@@ -334,3 +334,22 @@ One allowlist projects the archive into columns and cells before rendering. The 
 Testing compared parsed HTML, CSV and JSON across default, individual and combined options. Synthetic cases included markup, formula-like names, missing metrics, private incident text, symbolic links and repeated saves. The original end-time check could invalidate a pinned 30-day range at a minute boundary. The absolute end is now validated separately from window length. The first Qt layout pushed the preview offscreen. Explicit width constraints fixed it in both regular and tiled windows. The installed viewer cleared optional fields on leaving. Local CLI checks found matching row counts across formats. The published report and screenshot use synthetic data.
 
 At 8.43 hours the observer had logged 106 checks, no automatic restarts and no failed queries. The rolling RSS change remained below the investigation threshold. The main recorder invocation did not change during deployment. Export queries run only on request.
+
+## Phase 19 · One-second incident captures
+
+Blood 0.0.25 with nine locked packages. The first incremental release build took 9.810 seconds. A subsequent build took 9.071 seconds. The binary grew from 6,769,112 to 6,793,688 bytes (+24,576). Check and lint passed. All 53 Blood tests passed, with 49 cached on the final run.
+
+The main recorder already rotates raw CPU, memory, disk and network readings. Those files can roll over and lack GPU, temperature and battery observations. An independent Blood worker uses the existing sampling functions for all nine metrics, including when the main interval is longer. This preserves the main invocation and makes the extra cost measurable. The tradeoff is that the two sample clocks are independent.
+
+| Operation | Median wall time | Median CPU time |
+| --- | ---: | ---: |
+| List one capture | 2.23 ms | 1.83 ms |
+| Load a 121-second capture | 3.28 ms | 2.39 ms |
+
+These are 20 warm CLI runs per operation, including process launch and Python JSON decoding. CPU time measures the child. The first two systemd observation intervals measured 0.1293% and 0.1027% of one core for the capture service. Its latest RSS was 9,076 KiB, which includes shared pages. The archive was 12,288 bytes after one complete manual window. These early readings do not measure a sustained incident storm.
+
+Blood lint identified an 80-byte record marked Copy. Removing the derive kept the row borrowed. The first prototype used a single request file that could lose consecutive manual triggers. A timestamp key in SQLite now retains distinct seconds. The original replay entry point rejected seconds as out-of-range minutes. A regression test now opens the second-scale view, checks a gap and inspects the correct timeline minute.
+
+A live manual trigger retained 121 distinct seconds covering both boundaries. The installed viewer replayed the window at 4× and held its focus minute. A temporary low-threshold recorder generated sustained RAM activity with desktop alerts off. Integration tests checked overlap, single-writer protection, restart, retention, private permissions and SQLite integrity. Published screenshots use synthetic data.
+
+At 10.59 hours, 134 observations showed zero automatic recorder restarts and zero failed timeline queries. All three two-hour RSS medians were 9,308 KiB. Deployment left the recorder invocation unchanged. Longer-term tracking continues.

@@ -17,11 +17,26 @@ ColumnLayout {
     property int position: 0
     property int radius: 10
     property int speed: 1
-    property int source: 0
+    property real source: 0
+    readonly property bool seconds: bucket===0
+    function labelTime(value) {
+        return seconds ? Qt.locale(I18n.formatLocale).toString(new Date(value*1000),"dd MMM  HH:mm:ss") : viewer.dateAt(value)
+    }
+    function normalize(d) {
+        if (!d || d.focus!==source || !Number.isSafeInteger(d.last) || d.last<source || d.last>source+60 ||
+            !Array.isArray(d.samples) || d.samples.length>121) throw Error()
+        let first=source-60, frames=Array(d.last-first+1).fill(null)
+        for (let r of d.samples) {
+            if (!r || !Number.isSafeInteger(r.second) || r.second<first || r.second>d.last || frames[r.second-first] ||
+                !viewer.fields.every(k=>Number.isSafeInteger(r[k]) && r[k]>=-1)) throw Error()
+            frames[r.second-first]=r
+        }
+        return {first:first,last:d.last,focus:source,frames:frames,recorded:d.samples.length,markers:d.manual ? [] : [source]}
+    }
     property int bucket: 1
     property string metric: "cpu"
     readonly property int count: dataSet ? dataSet.frames.length : 0
-    readonly property int minute: dataSet ? dataSet.first+position : 0
+    readonly property real minute: dataSet ? dataSet.first+position : 0
     readonly property var frame: dataSet?.frames[position] || null
     readonly property int focusIndex: dataSet ? dataSet.focus-dataSet.first : 0
     readonly property bool marked: !!dataSet?.markers.includes(minute)
@@ -41,7 +56,7 @@ ColumnLayout {
         dataSet=null
         position=0
         if (request.running) { request.pending=true; return }
-        request.command=[viewer.exe,"--replay",String(source),String(radius),metric,String(bucket)]
+        request.command=seconds ? [viewer.exe,"--capture",String(source)] : [viewer.exe,"--replay",String(source),String(radius),metric,String(bucket)]
         request.running=true
     }
     function seek(i) {
@@ -81,11 +96,12 @@ ColumnLayout {
                 if (request.pending) return
                 try {
                     let d=JSON.parse(text.slice(0,120000))
-                    if (!page.valid(d)) throw Error()
+                    if (page.seconds) d=page.normalize(d)
+                    else if (!page.valid(d)) throw Error()
                     page.dataSet=d
                     page.position=Math.max(0,page.focusIndex-5)
                     page.source=d.focus
-                    page.bucket=1
+                    if (!page.seconds) page.bucket=1
                 } catch(e) { page.failed=true }
             }
         }
@@ -120,9 +136,10 @@ ColumnLayout {
         Action { objectName: "replayBack"; text: "‹ "+page.t("backReplay"); onClicked: page.back() }
         Caption { text: page.t("replay"); font.bold: true; font.pixelSize: Style.font.heading }
         Item { Layout.fillWidth: true }
-        Caption { text: page.t("contextMinutes"); color: page.viewer.faint }
+        Caption { text: page.t(page.seconds ? "secondMode" : "contextMinutes"); color: page.viewer.faint }
+        Action { visible: page.seconds; text: page.t("refresh"); enabled: !request.running; onClicked: page.load(10) }
         Repeater {
-            model: [5,10,30,60,120]
+            model: page.seconds ? [] : [5,10,30,60,120]
             Action {
                 required property int modelData
                 objectName: "radius"+modelData
@@ -134,16 +151,16 @@ ColumnLayout {
         }
     }
     RowLayout {
-        Caption { text: page.dataSet ? page.viewer.dateAt(page.minute) : ""; font.bold: true }
+        Caption { text: page.dataSet ? page.labelTime(page.minute) : ""; font.bold: true }
         Caption {
             color: page.marked ? Commons.Color.urgent : page.viewer.accent
             text: !page.dataSet ? "" : !page.frame ? page.t("minuteGap") : page.marked ? page.t("incidentMarker") :
-                page.t("relativeTime").arg((page.position>page.focusIndex ? "+" : "")+(page.position-page.focusIndex))
+                page.t(page.seconds ? "relativeSeconds" : "relativeTime").arg((page.position>page.focusIndex ? "+" : "")+(page.position-page.focusIndex))
         }
         Item { Layout.fillWidth: true }
         Action {
             objectName: "replayFocus"
-            text: page.dataSet ? page.t("focusTime").arg(page.viewer.dateAt(page.dataSet.focus)) : page.t("loading")
+            text: page.dataSet ? page.t("focusTime").arg(page.labelTime(page.dataSet.focus)) : page.t("loading")
             enabled: !!page.dataSet
             onClicked: page.seek(page.focusIndex)
         }
@@ -233,7 +250,7 @@ ColumnLayout {
         }
     }
     RowLayout {
-        Caption { text: page.dataSet ? page.viewer.dateAt(page.dataSet.first) : "" }
+        Caption { text: page.dataSet ? page.labelTime(page.dataSet.first) : "" }
         Controls.Slider {
             id: scrub
             objectName: "replaySeek"
@@ -262,7 +279,7 @@ ColumnLayout {
                 color: page.viewer.ink
             }
         }
-        Caption { text: page.dataSet ? page.viewer.dateAt(page.dataSet.last) : "" }
+        Caption { text: page.dataSet ? page.labelTime(page.dataSet.last) : "" }
     }
     RowLayout {
         Action { objectName: "replayPrev"; text: "‹"; Accessible.name: page.t("previous"); enabled: page.position>0; onClicked: page.seek(page.position-1) }
@@ -286,13 +303,13 @@ ColumnLayout {
             }
         }
         Item { Layout.fillWidth: true }
-        Action { objectName: "replayExport"; text: page.t("export"); enabled: !!page.dataSet?.recorded; onClicked: page.viewer.openExport(page.dataSet.first,page.dataSet.last) }
-        Action { objectName: "replayInspect"; text: page.t("inspectReplay"); enabled: !!page.frame; onClicked: page.inspect(page.metric,page.minute) }
+        Action { objectName: "replayExport"; visible: !page.seconds; text: page.t("export"); enabled: !!page.dataSet?.recorded; onClicked: page.viewer.openExport(page.dataSet.first,page.dataSet.last) }
+        Action { objectName: "replayInspect"; text: page.t("inspectReplay"); enabled: !!page.frame; onClicked: page.inspect(page.metric,page.seconds ? Math.floor(page.minute/60) : page.minute) }
     }
     Caption {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         color: page.viewer.faint
-        text: page.t("replayHint")
+        text: page.t(page.seconds ? "secondHint" : "replayHint")
     }
 }

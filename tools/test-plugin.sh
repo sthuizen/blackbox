@@ -22,6 +22,13 @@ with sqlite3.connect(os.environ["XDG_STATE_HOME"] + "/blackbox/history.sqlite") 
     db.executemany("INSERT OR REPLACE INTO peaks VALUES(?,?,?,?,?,?,?,?,?,?)",
         ((minute-i, 95 if i==10 else 8, 45, 0, 0, 0, 0, -1, 55, -1) for i in range(1,181) if i!=11))
     db.execute("INSERT INTO incidents VALUES(?,?)", ((minute-10)*60000+123, "CPU 95%"))
+with sqlite3.connect(os.environ["XDG_STATE_HOME"] + "/blackbox/captures.sqlite") as db:
+    db.execute("CREATE TABLE marks(stamp INTEGER PRIMARY KEY,manual INTEGER)")
+    db.execute("CREATE TABLE samples(second INTEGER PRIMARY KEY,cpu,ram,rx,tx,rd,wr,gpu,temp,power)")
+    focus=(minute-10)*60
+    db.execute("INSERT INTO marks VALUES(?,0)", (focus,))
+    db.executemany("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?,?,?)",
+        ((focus+i, 95 if i==0 else 8, 45, 0, 0, 0, 0, -1, 55, -1) for i in range(-60,61) if i!=-1))
 SEED
 cat > "$tmp/systemctl" <<'SH'
 #!/usr/bin/env bash

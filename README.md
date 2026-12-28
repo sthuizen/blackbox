@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**0.14.0** adds private HTML, CSV and JSON diagnostic exports with optional fields. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**0.15.0** adds one-second capture and replay around sustained incidents and manual triggers. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
@@ -96,6 +96,32 @@ Queries take a window of 1–43200 minutes and an optional offset of 0–43200 m
 | `rx`, `tx`, `rd`, `wr` | Network receive/send and disk read/write in bytes per second |
 
 `--report` examines individual minutes before downsampling. It flags CPU, RAM or GPU at or above the configured threshold, CPU temperatures of at least 90°C, and disk reads or writes of at least 100 MiB/s. It counts all flagged minutes and prints the first 500. These are configurable diagnostics and fixed heuristics, not causal attribution. Incident reports remain aggregate even with process history enabled.
+
+## One-second incident captures
+
+Open **Incidents → Captures** to review sustained incidents and manual captures. Choose **Capture now** to mark an event without changing alert settings or sending a notification. After the sampler has been running for one minute, it can preserve 60 seconds before a trigger, the trigger second and 60 seconds afterward. Choose a row to replay. Use **Refresh** to see additional readings while the window is filling.
+
+![One-second replay using synthetic readings](docs/capture.png)
+
+Install the user units with the Omarchy or Linux installer, start the main recorder, then enable the optional capture service.
+
+```sh
+systemctl --user enable --now blackbox-capture.service
+blackbox --captures
+stamp=$(blackbox --capture-now)
+# Allow about 65 seconds for the full follow-up period
+blackbox --capture "$stamp"
+```
+
+The service follows the main recorder. To disable this sampler alone, use `systemctl --user disable --now blackbox-capture.service`. Saved windows remain readable. Without systemd, run `blackbox --capture-record` alongside the main recorder. An optional positive count ends the sampler after that many iterations.
+
+The sampler independently measures CPU, RAM, GPU, CPU temperature, battery power, network and disk rates at a nominal 1 Hz, regardless of the main interval. It keeps a rolling buffer of up to 130 samples in memory. About every three seconds it checks for new sustained incident timestamps and writes matching data to `captures.sqlite`. Desktop notifications can stay off. The trigger is when the hold condition was met, which can be later than the start of a slowdown. Anomaly queries, test notifications and past boot records do not trigger captures.
+
+The two samplers can observe slightly different peaks. A cold start, suspension, clock adjustment, service interruption or unavailable sensor may leave gaps. Capture cannot reconstruct earlier samples it never saw. **1×** advances one second per second. **Inspect minute** opens the corresponding minute archive for process investigation. The HTML, CSV and JSON export panel uses minute history. Use `--capture UNIX_SECOND` for detailed JSON.
+
+`--captures` returns the latest 128 retained trigger seconds, newest first. The manual flag is 1 for a manual request and 0 for a sustained incident. Triggers in the same second share a marker, with the sustained incident taking priority. Overlapping captures share sample rows. Each sample carries a Unix second, percentages, temperature in °C, battery power in mW and rates in bytes per second. Missing metrics use -1. Missing seconds are absent from JSON and blank in replay. The database stores aggregate readings and trigger times only. Precise timestamps can reveal activity patterns. Review this JSON before sharing.
+
+The worker prunes to the configured retention period and 128 most recent triggers about once a minute. Stop the service before deleting `captures.sqlite` and any SQLite sidecars. Leave `capture.lock` in place while running. The stability observer measures the worker separately.
 
 ## Redactable diagnostic exports
 
@@ -369,7 +395,7 @@ systemctl --user start blackbox-stability.service
 blackbox-stability
 ```
 
-The observer measures I/O service RSS, CPU and archive size separately from the main recorder. Every five minutes the observer checks service state, invocation changes, systemd restart count, RSS, CPU as a percentage of one core, archive sizes, raw sample gaps and end-to-end 24-hour timeline query latency. CPU needs two checks of the same invocation. It keeps 2,304 observations locally under `stability/checks.sqlite` and saves `24h.json`, `72h.json` and `168h.json` once each at the first check past those elapsed times. No process lists or query output are saved by the observer. Run `blackbox-stability` for the rolling summary. Disable with `systemctl --user disable --now blackbox-stability.timer`.
+The observer measures I/O and capture service RSS, CPU and archive sizes separately from the main recorder. Every five minutes the observer checks service state, invocation changes, systemd restart count, RSS, CPU as a percentage of one core, archive sizes, raw sample gaps and end-to-end 24-hour timeline query latency. CPU needs two checks of the same invocation. It keeps 2,304 observations locally under `stability/checks.sqlite` and saves `24h.json`, `72h.json` and `168h.json` once each at the first check past those elapsed times. No process lists or query output are saved by the observer. Run `blackbox-stability` for the rolling summary. Disable with `systemctl --user disable --now blackbox-stability.timer`.
 
 Sleep, logout, clock changes and intentional stops can create gaps. Compare observer and sample gaps before diagnosing a crash. The observer reads at most 15 minutes of recent timestamps from bounded log tails. It can miss short outages and cannot reconstruct missing data.
 
@@ -417,7 +443,7 @@ The writer requests a data flush about every 30 seconds, on rotation and on the 
 
 The additional `history.sqlite` archive keeps one peak row per UTC minute for seven days by default. It is outside the 16 MiB raw log limit. The recorder saves the first reading in each minute, updates about every ten seconds and finalizes at the next minute boundary or finite capture end. An abrupt stop can lose the latest peak update. The archive starts with new samples after upgrading. Existing raw files remain readable. Archive errors go to the service journal and raw recording can continue.
 
-To remove all collected history, stop the recorder, I/O service, hardware timer and stability timer and close the viewer first. In the Blackbox state directory remove the two JSONL files and the `stability/` directory, `processes.sqlite`, `io.sqlite`, `hardware.sqlite` and `history.sqlite` together with any associated `-wal` and `-shm` files. Remove any saved reports under `exports/` separately. Keep `settings.json` to preserve preferences.
+To remove all collected history, stop the recorder, capture service, I/O service, hardware timer and stability timer and close the viewer first. In the Blackbox state directory remove the two JSONL files and the `stability/` directory, `processes.sqlite`, `io.sqlite`, `captures.sqlite`, `hardware.sqlite` and `history.sqlite` together with any associated `-wal` and `-shm` files. Remove any saved reports under `exports/` separately. Keep `settings.json` to preserve preferences.
 
 ## Terminal dashboard
 
@@ -475,6 +501,7 @@ python3 tools/boot.py
 python3 tools/anomalies.py
 python3 tools/replay.py
 python3 tools/exports.py
+python3 tools/captures.py
 python3 tools/explorer.py
 python3 tools/stability.py
 python3 tools/dashboard.py
