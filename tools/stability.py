@@ -34,3 +34,12 @@ with tempfile.TemporaryDirectory() as tmp:
             assert report["inactive_checks"] == report["service_changes"] == 1
             assert report["max_systemd_restarts"] == report["empty_checks"] == 1
 print("Stability gap, restart and milestone checks passed")
+
+trend = tracker["memory_trend"]
+series = [dict(point, at=i*300, rss_kib=8200+i*24) for i in range(73)]
+assert trend(series)["status"] == "investigate_growth"
+assert trend(series[10:])["status"] == "insufficient_data"
+assert trend(series[:25]+series[30:])["status"] == "insufficient_data"
+assert trend(series[:-1]+[dict(series[-1], invocation="new")])["status"] == "insufficient_data"
+assert trend([dict(r, rss_kib=8400) for r in series])["status"] == "below_growth_threshold"
+print("RSS trend, coverage and restart checks passed")

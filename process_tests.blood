@@ -37,3 +37,7 @@ test "ranked snapshots are bounded and sort by the requested metric" {
     assert cpu.len() == 5 && cpu[0].pid == 8
     assert ram.len() == 5 && ram[0].pid == 1
 }
+
+test "stat parsing rejects a missing start field at a numeric boundary" {
+    assert proc_ticks("5 (x) R 1 2 3 4 5 6 7 8 9 10 1 2 3 4 5 6 7 8").is_none()
+}

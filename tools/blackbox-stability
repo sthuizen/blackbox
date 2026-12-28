@@ -99,6 +99,28 @@ def observe(prev):
                 query_ms=query_ms() if pid else None)
 
 
+def memory_trend(rows):
+    """Compare median RSS in three consecutive two-hour windows of a single run."""
+    end = rows[-1]["at"]
+    windows = [[], [], []]
+    newer = end
+    for r in reversed(rows):
+        age = end - r["at"]
+        if (age > 21600 or age < 0 or not 0 <= newer - r["at"] <= 600
+                or r["state"] != "active" or r["rss_kib"] is None
+                or not r["invocation"] or r["invocation"] != rows[-1]["invocation"]):
+            break
+        windows[2 - min(2, int(age // 7200))].append(r["rss_kib"])
+        newer = r["at"]
+    result = dict(status="insufficient_data", continuous_hours=round((end-newer)/3600, 2))
+    if end - newer >= 21300 and min(map(len, windows)) >= 20:
+        a, b, c = map(statistics.median, windows)
+        growth = a < b < c and c - a >= max(1024, a * 0.10)
+        result.update(status="investigate_growth" if growth else "below_growth_threshold",
+                      median_kib=[a,b,c], change_kib=c-a)
+    return result
+
+
 def summary(rows):
     first, last = rows[0], rows[-1]
 
@@ -112,7 +134,7 @@ def summary(rows):
     def utc(ts):
         return dt.datetime.fromtimestamp(ts, dt.timezone.utc).isoformat(timespec="seconds")
 
-    return dict(start=utc(first["at"]), end=utc(last["at"]),
+    return dict(memory_trend=memory_trend(rows), start=utc(first["at"]), end=utc(last["at"]),
                 hours=round((last["at"]-first["at"])/3600, 2), observations=len(rows),
                 inactive_checks=sum(r["state"] != "active" for r in rows),
                 service_changes=sum(a["invocation"] != b["invocation"] for a,b in zip(rows,rows[1:])),
@@ -127,14 +149,14 @@ def summary(rows):
 def save(db, point):
     db.execute("INSERT INTO checks(data) VALUES (?)", (json.dumps(point),))
     db.execute("DELETE FROM checks WHERE id <= (SELECT max(id) FROM checks) - 2304")
-    rows = [json.loads(r[0]) for r in db.execute("SELECT data FROM checks ORDER BY id")]
+    start = json.loads(db.execute("SELECT data FROM checks ORDER BY id LIMIT 1").fetchone()[0])["at"]
     for hours in milestones:
         path = directory / f"{hours}h.json"
-        if not path.exists() and point["at"] - rows[0]["at"] >= hours * 3600:
+        if not path.exists() and point["at"] - start >= hours * 3600:
+            rows = [json.loads(r[0]) for r in db.execute("SELECT data FROM checks ORDER BY id")]
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(summary(rows), indent=2) + "\n")
             tmp.replace(path)
-    return rows
 
 
 def main():
@@ -145,13 +167,12 @@ def main():
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with sqlite3.connect(directory / "checks.sqlite") as db:
         db.execute("CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
-        rows = [json.loads(r[0]) for r in db.execute("SELECT data FROM checks ORDER BY id")]
         if args.sample:
-            save(db, observe(rows[-1] if rows else None))
-        elif rows:
-            print(json.dumps(summary(rows), indent=2))
+            last = db.execute("SELECT data FROM checks ORDER BY id DESC LIMIT 1").fetchone()
+            save(db, observe(json.loads(last[0]) if last else None))
         else:
-            print("Awaiting first observation.")
+            rows = [json.loads(r[0]) for r in db.execute("SELECT data FROM checks ORDER BY id")]
+            print(json.dumps(summary(rows), indent=2) if rows else "Awaiting first observation.")
 
 
 if __name__ == "__main__":

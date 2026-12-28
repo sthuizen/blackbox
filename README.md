@@ -130,6 +130,10 @@ Every five minutes the observer checks service state, invocation changes, system
 
 Sleep, logout, clock changes and intentional stops can create gaps. Compare observer and sample gaps before diagnosing a crash. The observer reads at most 15 minutes of recent timestamps from bounded log tails. It can miss short outages and cannot reconstruct missing data.
 
+### Interpreting the stability experiment
+
+`blackbox-stability` evaluates the latest uninterrupted recorder invocation over about six hours. It compares three two-hour RSS medians, requiring at least 20 observations per window. A gap over ten minutes, a restart or missing RSS breaks continuity. A strictly rising series with at least 1 MiB and 10% total growth returns `investigate_growth`. Caches and workload changes can also cause growth. Inspect the trend before diagnosing a leak. The other outcomes are `insufficient_data` and `below_growth_threshold`.
+
 ## Background recorder
 
 Try a short capture without installing a service. This writes to the same local history used by the service. Only one writer is allowed per state directory.

@@ -172,3 +172,9 @@ A Python SQLite fixture populated 10,080 consecutive synthetic minutes with two 
 ### Validation and follow-up
 
 Tests cover hostile stat names, UID filtering, PID reuse, a CPU-bound child, independent peak selection, retention, off-by-default behavior, and the viewer switch and historical RAM list. The installed shell needed a refresh to expose the fourth tab. Both the live recorder and independent user timer were started. The observer's first scheduled check returned RSS, CPU and a successful timeline query. Synthetic time advances verified milestone generation and restart accounting. Real 24-hour, 72-hour and seven-day results are pending. Compare CPU, RSS, archive growth, service changes and gaps with observer coverage before drawing conclusions. Only publish aggregate measurements.
+
+## Phase 9 · Stability analysis
+
+Blood 0.0.25. Over the first 13 checks spanning about 51 minutes the recorder grew by 152 KiB RSS with median CPU at 0.557% of one core. No automatic restarts or query failures were observed. This is insufficient coverage for a leak assessment. The observer now evaluates roughly six uninterrupted hours of RSS medians. Synthetic tests cover growth, steady usage, a restart and a gap. Intentional upgrades break the trend window but preserve collected checks and milestone timing.
+
+An experimental byte scan of the three needed stat fields avoided splitting every field. In consecutive 30-sample, one-second release recordings with process history enabled, the original used 0.443% of one core and the candidate used 0.456%. This single pair shows no clear benefit, so we retained the simpler parser and an extra truncation test. The independent observer now reads only the latest and oldest records on regular writes instead of decoding the entire history twice. Full decoding is reserved for reports and milestones.
