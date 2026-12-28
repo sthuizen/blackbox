@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "sthuizen.blackbox",
   "name": "Blackbox",
-  "version": "0.16.0",
+  "version": "1.0.0-rc.1",
   "author": "sthuizen",
   "license": "MIT",
   "description": "View Blackbox system history, inspect incidents and control recording.",

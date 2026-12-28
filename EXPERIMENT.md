@@ -380,3 +380,13 @@ CI runs the recovery checks and a five-second stress test. Run `python3 tools/st
 ### Stability follow-up
 
 At 11.01 elapsed hours the existing series had 140 observations, one invocation change, zero systemd restarts and zero failed timeline queries. Three two-hour RSS medians were all 9,308 KiB. These observations span earlier builds. The live recorder stayed running during the tests. The previous 2,304-check limit covered only eight days at five-minute intervals. The new 10,000-check limit covers the planned 720-hour checkpoint. Simulated timestamps tested milestone generation and pruning. The real 30-day assessment remains open and requires reviewing gaps and invocation changes.
+
+## Phase 22 · Preparing 1.0.0-rc.1
+
+Blood 0.0.25 accepted the prerelease version. The incremental release build after updating the version took 3.628 seconds. Two warm rebuilds took 82 and 81 ms. The local executable remained 6,789,592 bytes. Both timed test runs passed 53 tests including 49 cached, taking 7.805 and 2.445 seconds. Check and lint took 39 and 38 ms.
+
+On this machine, `python3 tools/measure.py` sampled the CLI once per second for 30 readings per mode. Text used 0.031% of one core with a sampled 4,320 KiB peak. JSON used 0.040% and 4,236 KiB. These short CLI runs exclude persistent recording and the tray. The existing observer continued independently, with 148 checks in 11.68 hours, one invocation change, zero automatic restarts and zero failed queries. No RC uptime is claimed.
+
+The first measurement attempt after Arch packaging failed because Blood rejects the symlinks created by makepkg even in a Git-ignored subdirectory. Moving packaging work outside the checkout restored the normal build. Arch vercmp places 1.0.0rc1 above 0.16.0 and below 1.0.0. A staged package retained settings from 0.16.0, appended two samples to two existing samples and left the timeline readable by both versions. The Omarchy plugin validator and offscreen viewer checks passed.
+
+Tagged candidates use the same verification steps as branch builds. The workflow checks that the CLI, Blood package, plugin and tag agree, tests a repeated installation in a temporary home, and publishes a prerelease with an unsigned checksum manifest. The stable gate still requires real long-term observations and review of resource budgets.

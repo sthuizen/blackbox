@@ -1,0 +1,23 @@
+pkgname=blackbox-monitor-bin
+pkgver=@ARCHVER@
+pkgrel=1
+pkgdesc='Local Linux resource history and incident recorder with optional Omarchy integration'
+arch=('x86_64')
+url='https://github.com/sthuizen/blackbox'
+license=('MIT')
+depends=('glibc' 'bash' 'coreutils')
+optdepends=('systemd: user services and timers'
+            'python: stability observer'
+            'libnotify: desktop alerts')
+options=('!strip' '!debug')
+_bundle='blackbox-@VERSION@-linux-x86_64'
+source=("$url/releases/download/v@VERSION@/$_bundle.tar.gz")
+sha256sums=('@SHA256@')
+
+package() {
+    local dest="$pkgdir/usr/lib/blackbox-monitor"
+    install -d "$dest" "$pkgdir/usr/bin"
+    cp -a "$_bundle/." "$dest/"
+    ln -s ../lib/blackbox-monitor/blackbox "$pkgdir/usr/bin/blackbox-monitor"
+    install -Dm644 "$_bundle/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

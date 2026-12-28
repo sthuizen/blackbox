@@ -1,5 +1,8 @@
 name: Linux
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -10,38 +13,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Blood 0.0.25
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o blood.tgz
-          echo '0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood.tgz' | sha256sum -c -
-          mkdir toolchain
-          tar -xzf blood.tgz -C toolchain
-          echo "$RUNNER_TEMP/toolchain" >> "$GITHUB_PATH"
-      - name: Verify
-        run: |
-          blood --version
-          blood pkg fetch
-          blood test
-          blood check
-          blood lint
-          blood build --release -o blackbox
-          python3 tools/smoke.py
-          python3 tools/recorder.py
-          python3 tools/processes.py
-          python3 tools/explorer.py
-          python3 tools/stability.py
-          python3 tools/archive.py
-          python3 tools/alerts.py
-          python3 tools/crashes.py
-          python3 tools/hardware.py
-          python3 tools/io_activity.py
-          python3 tools/boot.py
-          python3 tools/anomalies.py
-          python3 tools/replay.py
-          python3 tools/exports.py
-          python3 tools/captures.py
-          python3 tools/recovery.py
-          python3 tools/stress.py
-          python3 tools/plugin.py
-          timeout 30 python3 tools/dashboard.py
+      - uses: ./.github/actions/verify

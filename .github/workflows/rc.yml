@@ -1,0 +1,24 @@
+name: Release candidate
+on:
+  push:
+    tags: ['v*.*.*-rc.*']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/verify
+      - name: Publish tested candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          test "$tag" = "v$(cat dist/VERSION)"
+          gh release create "$tag" --verify-tag --prerelease --latest=false \
+            --title "Blackbox ${tag} for Linux x86-64" --notes-file docs/CANDIDATE.md \
+            dist/*.tar.gz dist/SHA256SUMS dist/PKGBUILD

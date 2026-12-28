@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**0.16.0** tightens local file checks and adds stress and recovery tests. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**1.0.0-rc.1** is available for testing. [Download the Linux x86-64 candidate](https://github.com/sthuizen/blackbox/releases/tag/v1.0.0-rc.1) or follow the [installation, Arch and rollback guide](docs/INSTALL.md). The 30-day assessment is still open. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
