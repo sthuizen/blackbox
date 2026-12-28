@@ -95,6 +95,7 @@ def observe(prev):
                 cpu_pct=cpu, last_sample=latest, samples=len(stamps), gap_s=round(longest,2),
                 raw_bytes=size("current.jsonl")+size("previous.jsonl"),
                 history_bytes=size("history.sqlite")+size("history.sqlite-wal"),
+                hardware_bytes=size("hardware.sqlite")+size("hardware.sqlite-wal"),
                 process_bytes=size("processes.sqlite")+size("processes.sqlite-wal"),
                 query_ms=query_ms() if pid else None)
 
@@ -125,7 +126,7 @@ def summary(rows):
     first, last = rows[0], rows[-1]
 
     def series(name):
-        values = [r[name] for r in rows if r[name] is not None]
+        values = [r[name] for r in rows if r.get(name) is not None]
         if not values:
             return None
         return dict(first=values[0], last=values[-1], max=max(values),
@@ -143,7 +144,7 @@ def summary(rows):
                 empty_checks=sum(r["samples"] == 0 for r in rows),
                 longest_sample_gap_s=max(r["gap_s"] for r in rows),
                 longest_observer_gap_s=round(max((b["at"]-a["at"] for a,b in zip(rows,rows[1:])), default=0),2),
-                **{key: series(key) for key in ("rss_kib","cpu_pct","raw_bytes","history_bytes","process_bytes","query_ms")})
+                **{key: series(key) for key in ("rss_kib","cpu_pct","raw_bytes","history_bytes","process_bytes","hardware_bytes","query_ms")})
 
 
 def save(db, point):

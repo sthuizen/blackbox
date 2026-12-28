@@ -1,0 +1,11 @@
+[Unit]
+Description=Sample Blackbox GPU, thermal and battery history
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/systemctl --user is-active --quiet blackbox.service
+ExecStart=%h/.local/bin/blackbox --hardware-sample
+UMask=0077
+Nice=10
+NoNewPrivileges=yes
+TimeoutStartSec=10

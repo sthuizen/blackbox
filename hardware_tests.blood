@@ -1,0 +1,80 @@
+namespace blackbox
+
+test "health uses design capacity and runtime requires discharge" {
+    assert ratio_bp(3900,4000) == 9750
+    assert ratio_bp(4040,4000) == 10100
+    assert ratio_bp(10,0) == -1
+    assert runtime_minutes("Charging",3000,500) == -1
+    assert runtime_minutes("Discharging",3000,0) == -1
+    assert runtime_minutes("Discharging",3000,500) == 360
+    assert vram_ratio(0,100) == 0
+    assert vram_ratio(101,100) == -1
+    assert vram_ratio(31,100) == 3100
+}
+
+test "thermal evidence requires comparable samples and a rising counter" {
+    let a = Baseline { boot: 42, stamp: 100, package_count: 1, cores: 2, core_count: 5 }
+    let b = a
+    b.stamp = 130
+    assert throttle_change(a,b) == 0
+    b.core_count = 6
+    assert throttle_change(a,b) == 1
+    b.cores = 3
+    assert throttle_change(a,b) == 0
+    b.package_count = 0
+    assert throttle_change(a,b) == -1
+    b.package_count = 2
+    assert throttle_change(a,b) == 1
+    b.boot = 99
+    assert throttle_change(a,b) == -1
+    b.boot = 42
+    b.stamp = 221
+    assert throttle_change(a,b) == -1
+}
+
+test "DRM units, concurrent engines, reset and resident precedence" {
+    let data = "drm-driver: amdgpu\ndrm-client-id: 4\ndrm-pdev: 01:00.0\ndrm-memory-vram: 50 MiB\ndrm-resident-vram: 900 KiB\ndrm-engine-gfx: 220 ns\ndrm-engine-compute: 50 ns\n"
+    let c = drm_client(data).unwrap_or(DrmClient { key: "" })
+    assert c.key == "amdgpu/01:00.0/4" && c.ns == 270 && c.vram == 900
+    assert drm_kib(words("drm-memory-vram: 4 MiB")) == 4096
+    assert drm_kib(words("drm-memory-vram: 8192")) == 8
+    assert drm_kib(words("drm-memory-vram: 2 frogs")) == -1
+    assert drm_client("drm-driver: broken").is_none()
+    assert engine_share(100,250,100) == 15000
+    assert engine_share(250,100,100) == -1
+    assert engine_share(100,110,0) == -1
+}
+
+test "hardware archive retains a throttle change across the same minute" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let p = HardwarePeak { minute: 5, cpu_c: 70, cooling: 0, charge: 60, health_bp: 9600 }
+        let b = Baseline { boot: 1, stamp: 301, package_count: 5, cores: 0, core_count: -1 }
+        let _ = store_hardware(mut p,b,1)?
+        assert p.throttled == -1
+        b.stamp = 320
+        b.package_count = 6
+        p.cpu_c = 61
+        let _ = store_hardware(mut p,b,1)?
+        assert p.throttled == 1
+        p.throttled = -1
+        b.stamp = 330
+        let _ = store_hardware(mut p,b,1)?
+        let rows = sql.query_as<HardwarePeak>("SELECT * FROM hw",[])?
+        assert rows.len() == 1 && rows[0].cpu_c == 70 && rows[0].throttled == 1
+    }
+}
+
+test "AMD v2.1 thermal bits exclude PROCHOT and power limits" {
+    let bytes = Vec.filled<u8>(120,0)
+    bytes[0] = 120
+    bytes[2] = 2
+    bytes[3] = 1
+    bytes[109] = 6
+    bytes[108] = 15
+    assert amd_thermal(bytes) == 0
+    bytes[108] = 112
+    assert amd_thermal(bytes) == 7
+    bytes[3] = 2
+    assert amd_thermal(bytes) == -1
+    assert amd_thermal([]) == -1
+}

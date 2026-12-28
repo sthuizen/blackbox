@@ -1,0 +1,126 @@
+namespace blackbox
+
+@derive(std.Json)
+priv struct Battery {
+    state: str = "Unknown", charge_pct: i64 = -1, cycles: i64 = -1, health_bp: i64 = -1,
+    full: i64 = -1, design: i64 = -1, unit: str = "", power_mw: i64 = -1, remaining_min: i64 = -1,
+}
+
+priv fn ratio_bp(full: i64, design: i64) -> i64 {
+    if full <= 0 || design <= 0 || full > 10000000000 || design > 10000000000 { return -1 }
+    (full * 10000 + design / 2) / design
+}
+
+priv fn runtime_minutes(state: str, remaining: i64, rate: i64) -> i64 {
+    if state != "Discharging" || remaining < 0 || remaining > 10000000000 || rate <= 0 { return -1 }
+    remaining * 60 / rate
+}
+
+priv fn battery(path: str) -> Battery needs { std.sys.Fs } {
+    let b = Battery {}
+    if path.is_empty() || sensor("$path/present",1,1) == 0 { return move b }
+    let state = (std.sys.Fs.read_text("$path/status") ?? "").trim()
+    if state == "Charging" || state == "Discharging" || state == "Full" || state == "Not charging" { b.state = state.clone() }
+    b.cycles = sensor("$path/cycle_count",1,1000000)
+    b.charge_pct = sensor("$path/capacity",1,100)
+    for kind in ["energy","charge"] {
+        let full = sensor("$path/${kind}_full",1,10000000000)
+        let design = sensor("$path/${kind}_full_design",1,10000000000)
+        if full > 0 && design > 0 {
+            b.full = full
+            b.design = design
+            b.unit = if kind == "energy" { "uWh" } else { "uAh" }
+            b.health_bp = ratio_bp(full, design)
+            break
+        }
+    }
+    let power = sensor("$path/power_now",1,1000000000)
+    let current = sensor("$path/current_now",1,100000000)
+    let voltage = sensor("$path/voltage_now",1,100000000)
+    if power >= 0 { b.power_mw = power / 1000 }
+    else if current >= 0 && voltage > 0 { b.power_mw = current * voltage / 1000000000 }
+    b.remaining_min = runtime_minutes(b.state, sensor("$path/energy_now",1,10000000000), power)
+    if b.remaining_min < 0 {
+        b.remaining_min = runtime_minutes(b.state, sensor("$path/charge_now",1,10000000000), current)
+    }
+    move b
+}
+
+// AMD MP1 13.0.4 and gpu_metrics_v2_1 only. THM_CORE/GFX/SOC are
+// bits 4..6. Keep external PROCHOT and electrical limits separate.
+priv fn amd_thermal(data: Vec<u8>) -> i64 {
+    if data.len() != 120 || data[0] != 120 || data[1] != 0 || data[2] != 2 || data[3] != 1 { return -1 }
+    let status = data[108].to_i64() + 256 * data[109].to_i64()
+    if status > 8191 || data[110] != 0 || data[111] != 0 { return -1 }
+    (status / 16) % 8
+}
+
+priv fn apu_flags(dir: str, driver: str) -> i64 needs { std.sys.Fs } {
+    let ip = "$dir/ip_discovery/die/0/MP1/0"
+    if driver != "amdgpu" || sensor("$ip/major",1,100) != 13 || sensor("$ip/minor",1,100) != 0 || sensor("$ip/revision",1,100) != 4 { return -1 }
+    amd_thermal(std.sys.Fs.read("$dir/gpu_metrics") ?? [])
+}
+
+@derive(std.Json)
+priv struct Device {
+    card: str, driver: str, busy: i64, vram_used: i64, vram_total: i64,
+    gtt_used: i64, gtt_total: i64, temp: i64, thermal_mask: i64,
+}
+
+priv fn devices() -> Vec<Device> needs { std.sys.Fs } {
+    let result: Vec<Device> = []
+    for card in std.sys.Fs.list("/sys/class/drm") ?? [] {
+        if !card.name.starts_with("card") || (std.num.parse_u64(card.name[4..]) ?? 9999) > 255 { continue }
+        let dir = "/sys/class/drm/${card.name}/device"
+        let link = std.sys.Fs.read_link("$dir/driver") ?? ""
+        let driver = safe_exe("/$link")
+        let temp: i64 = -1
+        for chip in std.sys.Fs.list("$dir/hwmon") ?? [] {
+            temp = sensor("$dir/hwmon/${chip.name}/temp1_input",1000,200)
+            if temp >= 0 { break }
+        }
+        let thermal_mask = apu_flags(dir,driver)
+        result.push(Device { thermal_mask, card: card.name.clone(), driver: move driver, temp,
+            busy: sensor("$dir/gpu_busy_percent",1,100),
+            vram_used: sensor("$dir/mem_info_vram_used",1,9007199254740991),
+            vram_total: sensor("$dir/mem_info_vram_total",1,9007199254740991),
+            gtt_used: sensor("$dir/mem_info_gtt_used",1,9007199254740991),
+            gtt_total: sensor("$dir/mem_info_gtt_total",1,9007199254740991) })
+        if result.len() == 16 { break }
+    }
+    result.sort_by { a,b => if a.card < b.card { .Less } else if a.card == b.card { .Equal } else { .Greater } }
+    move result
+}
+
+// Cooling requests and hardware counter increments have different meanings.
+@derive(std.Json, Copy)
+priv struct Thermal { cpu_c: i64, cooling: i64 = -1, package_count: i64 = -1, core_count: i64 = -1, cores: i64 = 0 }
+
+priv fn thermal(cpu_c: i64) -> Thermal needs { std.sys.Fs } {
+    let t = Thermal { cpu_c }
+    for c in std.sys.Fs.list("/sys/class/thermal") ?? [] {
+        if !c.name.starts_with("cooling_device") { continue }
+        let path = "/sys/class/thermal/${c.name}"
+        if (std.sys.Fs.read_text("$path/type") ?? "").trim() == "Processor" {
+            t.cooling = std.num.max(t.cooling, sensor("$path/cur_state",1,65535))
+        }
+    }
+    t.package_count = sensor("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count",1,100000000000)
+    for core in std.sys.Fs.list("/sys/devices/system/cpu") ?? [] {
+        if !core.name.starts_with("cpu") || (std.num.parse_u64(core.name[3..]) ?? 99999) > 8191 { continue }
+        let count = sensor("/sys/devices/system/cpu/${core.name}/thermal_throttle/core_throttle_count",1,100000000000)
+        if count >= 0 {
+            t.core_count = std.num.max(t.core_count,0) + count
+            t.cores += 1
+        }
+    }
+    t
+}
+
+@derive(std.Json)
+priv struct Hardware { gpus: Vec<Device>, battery: Battery, thermal: Thermal }
+
+priv fn hardware() -> Hardware needs { std.sys.Fs } {
+    let s = sensors()
+    Hardware { gpus: devices(), battery: battery(s.power), thermal: thermal(sensor(s.temp,1000,200)) }
+}

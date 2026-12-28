@@ -1,0 +1,106 @@
+namespace blackbox
+
+// Linux DRM fdinfo. A process can own several file descriptors for one client.
+priv struct DrmClient { key: str, vram: i64 = -1, ns: i64 = -1 }
+
+priv fn drm_kib(f: Vec<str>) -> i64 {
+    if f.len() < 2 { return -1 }
+    let n = std.num.parse_u64(f[1]) ?? std.u64.MAX
+    if n > 1099511627776 { return -1 }
+    if f.len() == 2 || f[2] == "B" { return (n/1024).to_i64() }
+    if f[2] == "KiB" { return n.to_i64() }
+    if f[2] == "MiB" && n <= 1073741824 { return n.to_i64()*1024 }
+    -1
+}
+
+priv fn drm_client(raw: str) -> Option<DrmClient> {
+    if raw.len() > 65536 || !raw.contains("drm-client-id:") { return .None }
+    let id = ""
+    let device = ""
+    let driver = ""
+    let ns: i64 = -1
+    let resident: i64 = -1
+    let memory: i64 = -1
+    for line in raw.lines() {
+        if !line.starts_with("drm-") { continue }
+        let f = words(line)
+        if f.len() < 2 { continue }
+        if f[0] == "drm-client-id:" { id = f[1].clone() }
+        if f[0] == "drm-pdev:" { device = f[1].clone() }
+        if f[0] == "drm-driver:" { driver = f[1].clone() }
+        if f[0] == "drm-resident-vram:" || f[0] == "drm-resident-local0:" { resident = drm_kib(f) }
+        if f[0] == "drm-memory-vram:" { memory = drm_kib(f) }
+        if f[0].starts_with("drm-engine-") && f.len() == 3 && f[2] == "ns" {
+            let n = std.num.parse_u64(f[1]) ?? std.u64.MAX
+            if n < 1000000000000000000 && ns < 7000000000000000000 { ns = std.num.max(ns,0) + n.to_i64() }
+        }
+    }
+    if id.is_empty() || driver.is_empty() { return .None }
+    let vram = if resident >= 0 { resident } else { memory }
+    .Some(DrmClient { key: "$driver/$device/$id", vram, ns })
+}
+
+priv struct GpuProbe { pid: u64, start: u64, fd: str, key: str, ns: i64, tick: u64 }
+
+@derive(std.Json)
+priv struct GpuTask { pid: u64, name: str, vram_kib: i64 = -1, engine_bp: i64 = -1 }
+
+priv fn engine_share(before: i64, after: i64, elapsed: u64) -> i64 {
+    if before < 0 || after < before || elapsed == 0 || elapsed > 60000000000 { return -1 }
+    if after - before > 10000000000000 { return -1 }
+    (after - before) * 10000 / elapsed.to_i64()
+}
+
+priv fn gpu_tasks() -> Vec<GpuTask> needs { std.sys.Clock, std.sys.Fs } {
+    let probes: Vec<GpuProbe> = []
+    let rows: Vec<GpuTask> = []
+    let ids = status_fields(std.sys.Fs.read_text("/proc/self/status") ?? "", "\nUid:")
+    if ids.is_empty() { return move rows }
+    let inspected: u64 = 0
+    for entry in std.sys.Fs.list("/proc") ?? [] {
+        if inspected >= 65536 || probes.len() >= 1024 { break }
+        let pid = std.num.parse_u64(entry.name) ?? 0
+        if pid == 0 { continue }
+        let base = "/proc/$pid"
+        if own_rss(std.sys.Fs.read_text("$base/status") ?? "",ids[0]).is_none() { continue }
+        let .Some(ticks) = proc_ticks(std.sys.Fs.read_text("$base/stat") ?? "") else { continue }
+        let seen: Map<str,bool> = Map.new()
+        for file in std.sys.Fs.list("$base/fd") ?? [] {
+            if inspected >= 65536 || probes.len() >= 1024 { break }
+            inspected += 1
+            let target = std.sys.Fs.read_link("$base/fd/${file.name}") ?? ""
+            if !target.starts_with("/dev/dri/") { continue }
+            let path = "$base/fdinfo/${file.name}"
+            let .Some(client) = drm_client(std.sys.Fs.read_text(path) ?? "") else { continue }
+            if seen.contains(client.key) { continue }
+            seen.insert(client.key.clone(),true)
+            probes.push(GpuProbe { pid, start: ticks.start, fd: move path, key: client.key.clone(), ns: client.ns, tick: std.sys.Clock.now() })
+        }
+    }
+    if !probes.is_empty() { std.time.sleep(std.time.millis(300)) }
+    let tasks: Map<u64,GpuTask> = Map.new()
+    for probe in probes {
+        let base = "/proc/${probe.pid}"
+        let .Some(client) = drm_client(std.sys.Fs.read_text(probe.fd) ?? "") else { continue }
+        let elapsed = std.sys.Clock.now() - probe.tick
+        if client.key != probe.key { continue }
+        let .Some(ticks) = proc_ticks(std.sys.Fs.read_text("$base/stat") ?? "") else { continue }
+        if ticks.start != probe.start || own_rss(std.sys.Fs.read_text("$base/status") ?? "",ids[0]).is_none() { continue }
+        let name = safe_exe(std.sys.Fs.read_link("$base/exe") ?? "")
+        let row = tasks.remove(probe.pid) ?? GpuTask { pid: probe.pid, name: move name }
+        let busy = engine_share(probe.ns,client.ns,elapsed)
+        if busy >= 0 { row.engine_bp = std.num.max(row.engine_bp,0) + busy }
+        if client.vram >= 0 { row.vram_kib = std.num.max(row.vram_kib,0) + client.vram }
+        tasks.insert(probe.pid,move row)
+    }
+    let keys = tasks.keys_view().to_vec()
+    for key in keys {
+        if tasks.remove(key) is .Some(row) { rows.push(move row) }
+    }
+    rows.sort_by { a,b =>
+        if a.engine_bp > b.engine_bp || (a.engine_bp == b.engine_bp && a.vram_kib > b.vram_kib) { .Less }
+        else if a.engine_bp == b.engine_bp && a.vram_kib == b.vram_kib { .Equal } else { .Greater }
+    }
+    if rows.len() > 20 { return rows.slice(0,20) }
+    move rows
+}
