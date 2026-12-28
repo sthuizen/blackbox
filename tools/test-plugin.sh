@@ -28,7 +28,22 @@ case "$2" in
     *) exit 2 ;;
 esac
 SH
-chmod +x "$tmp/systemctl"
+cat > "$tmp/journalctl" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+    *--boot=-1*) exit 1 ;;
+    *--priority=warning*) echo '{"PRIORITY":"4"}' ;;
+    *) printf '{"MESSAGE_ID":"fc2e22bc6ee647b6b90729ab34a250b1","_UID":"%s","COREDUMP_PID":"420","COREDUMP_SIGNAL":"11","COREDUMP_EXE":"/private/demo-app","__REALTIME_TIMESTAMP":"%s000000"}\n' "$UID" "$(( $(date +%s)+60 ))" ;;
+esac
+SH
+cat > "$tmp/mock-agent" <<'SH'
+#!/usr/bin/env bash
+[[ "$#" == 3 && $1 == --pick && $2 == --prompt ]] || exit 2
+printf '%s' "$3" > "$BB_TEMP/sent"
+SH
+chmod +x "$tmp/systemctl" "$tmp/journalctl" "$tmp/mock-agent"
+export PATH="$tmp:$PATH"
+./blackbox --integration omarchy >/dev/null
 cp tools/test-plugin.qml "$tmp/shell/shell.qml"
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= QT_STYLE_OVERRIDE=
 timeout 20 qs -p "$tmp/shell" --no-color >"$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
@@ -38,4 +53,7 @@ if grep -Eq 'TypeError|ReferenceError|TEST FAILED|Binding loop|Cannot assign' "$
 fi
 ./blackbox --settings | grep -q '"interval":1500'
 ./blackbox --alerts | grep -q '"hold":17'
+grep -q "omarchy-diagnose-crash" "$tmp/sent"
+grep -q "PID 420" "$tmp/sent"
+if grep -Eq "/private|demo-app" "$tmp/sent"; then exit 1; fi
 echo "Omarchy viewer controls passed"

@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**0.7.0** adds a historical process explorer with side-by-side CPU and memory comparisons. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**0.8.0** adds standalone journal investigation and an optional Omarchy agent handoff. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
@@ -96,6 +96,55 @@ Queries take a window of 1–43200 minutes and an optional offset of 0–43200 m
 | `rx`, `tx`, `rd`, `wr` | Network receive/send and disk read/write in bytes per second |
 
 `--report` examines individual minutes before downsampling. It flags CPU, RAM or GPU at or above the configured threshold, CPU temperatures of at least 90°C, and disk reads or writes of at least 100 MiB/s. It counts all flagged minutes and prints the first 500. These are configurable diagnostics and fixed heuristics, not causal attribution. Incident reports remain aggregate even with process history enabled.
+
+## Crash and OOM investigation
+
+The **Crashes** tab reads the last 24 hours of visible crash and out-of-memory (OOM) records and a separate previous-boot check. Select an event to see up to five preceding minutes. **Refresh** repeats the journal query. **Copy report** copies the preview. Opening the tab does not launch an agent.
+
+![Blackbox crash evidence with synthetic data and confirmation before sharing](docs/crashes.png)
+
+### Standalone Linux
+
+Build Blackbox, then run these commands from the checkout. The installer copies the binary and, where systemctl is present, optional user units. No service is enabled by the installer.
+
+```sh
+tools/install-linux.sh
+blackbox --integration
+blackbox --crashes 1440
+blackbox --evidence "$(date +%s)" 5
+```
+
+Use `blackbox --evidence UNIX_SECONDS [MINUTES [PID]]` with the event's `at` and optional `pid` from the JSON listing. The lookback accepts 1–60 minutes. The event minute is excluded so peaks recorded later in that minute cannot contaminate the result. Each returned minute contains independent maxima. `warnings` counts visible warning-or-higher journal entries from the first minute through the event second, capped at 51. A value of -1 indicates a failed query. No journal text or core dump is attached. When process monitoring is on, a PID query can include matching top-five samples. PID reuse, restarts, missing sensors and gaps limit attribution.
+
+`--crashes` accepts 1–43200 minutes and examines up to 200 recent structured journal matches before filtering by user. It recognizes systemd-coredump, systemd-oomd and systemd unit OOM events, excluding parent slice OOM notifications. It may miss plain kernel messages, inaccessible records and crashes without journal entries. Only process monitoring enables executable basenames. The listing uses Unix seconds for event time and journal delivery time. A delayed dump can refer to an earlier event.
+
+`previous_boot` uses the previous boot's last visible log timestamp. A shutdown marker indicates a shutdown request. An absent marker flags a possible interruption, which can also result from log rotation or insufficient access. Null means the previous boot could not be checked. No elevated privileges are requested. The journal features require systemd's journalctl. Without it, the recorder and historical evidence queries still work.
+
+For optional standalone desktop notifications, install notify-send and start the user timer on a desktop with a notification daemon.
+
+```sh
+systemctl --user enable --now blackbox-crashes.timer
+systemctl --user list-timers blackbox-crashes.timer
+# Stop later
+systemctl --user disable --now blackbox-crashes.timer
+```
+
+The timer runs `--check-crashes` about every 30 seconds. The first check establishes a baseline. Later checks send at most one generic count per poll. After gaps over three minutes, checks reset the baseline to avoid replaying stale notifications. Only a timestamp is saved in `crash-check`. This timer is independent of the resource alerts and optional stability observer.
+
+### Omarchy integration
+
+`blackbox --integration` shows the configured mode, effective route and whether the native watcher is active. Use `blackbox --integration auto` to restore automatic detection. The preference lives in the Blackbox state directory.
+
+| Mode | Behavior |
+| --- | --- |
+| `auto` | Prefer Omarchy if its watcher is active or its packaged crash diagnosis command is installed. Otherwise use standalone mode. |
+| `omarchy` | Offer the Omarchy agent handoff and suppress standalone notifications. |
+| `standalone` | Hide the agent action. Allow standalone polling only while the native watcher is inactive. |
+| `off` | Keep local investigation available and suppress both Blackbox integrations. |
+
+These modes do not enable or disable native services. Leave the optional standalone timer disabled on Omarchy. The native crash notification continues to open Omarchy's own workflow. To include Blackbox evidence, open **Crashes → Diagnose with Omarchy**, review the exact preview, then choose **Share preview** or **Cancel**. The plugin invokes the Omarchy agent picker with a prompt referring to the native crash diagnosis skill for application crashes. No packaged skill or watcher is modified.
+
+The prompt includes the event type, time, PID and signal where applicable, numeric evidence and diagnostic instructions. It excludes executable names, paths, command lines and raw journal messages. A remote agent may receive the preview and an agent may have separate access to local tools. Check the provider and its permissions before sharing.
 
 ## Sustained incidents and desktop alerts
 
@@ -272,6 +321,7 @@ python3 tools/stability.py
 python3 tools/dashboard.py
 python3 tools/archive.py
 python3 tools/alerts.py
+python3 tools/crashes.py
 python3 tools/plugin.py
 # On Omarchy with Quickshell
 tools/test-plugin.sh

@@ -94,6 +94,18 @@ ShellRoot {
                     break
                 case 13:
                     if (test.ready(p.desktopAlerts && p.note==="saved")) {
+                        button("crashPage").agent=Quickshell.env("BB_TEMP")+"/mock-agent"
+                        button("crashes").clicked()
+                    }
+                    break
+                case 14:
+                    if (test.ready(button("crashPage").preview.includes("PID 420"))) button("askAgent").clicked()
+                    break
+                case 15:
+                    if (test.ready(button("crashPage").confirm && !button("crashPage").feedback)) button("askAgent").clicked()
+                    break
+                case 16:
+                    if (test.ready(button("crashPage").feedback==="agentOpened")) {
                         if (p.clean([{minute:1,cpu:"<img>"}]).length !== 0) console.log("TEST FAILED input")
                         else console.log("TEST PASSED")
                         Qt.quit()

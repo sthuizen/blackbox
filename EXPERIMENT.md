@@ -210,3 +210,19 @@ Run `python3 tools/explorer.py --measure` for a synthetic seven-day database wit
 | 7 days | 34.20 ms |
 
 Portable tests exercise bounds, malformed data, repeated names, absent windows and priority selection. The offscreen Omarchy test opens a snapshot row, selects a second executable, changes the time range and returns to the peak list. Previewing synthetic data caught a collision with Qt's reserved layout properties. The final chart was checked at 920×670 and 545×702. The independent stability trial continues across the reader upgrade.
+
+## Phases 12A and 12B · Crash investigation and Omarchy handoff
+
+Blood 0.0.25, nine locked dependencies. The initial incremental release build took 9.447 s. Adding optional PID history and distinguishing crash time from journal delivery took 5.812 s to rebuild. The binary grew from 6,400,472 to 6,445,528 bytes. All 33 Blood tests passed with 28 cached. The recorder did not require a restart.
+
+The local system's shutdown marker came from logind. An initial PID 1 filter missed it. The final query checks the root-owned shutdown message ID. An absent marker is inconclusive. Standalone polling uses journal delivery time because a core dump can arrive after its event time. Evidence uses the event timestamp and excludes that minute. The real crash available during testing had no preceding Blackbox coverage. Synthetic tests checked complete and partial coverage, foreign users, malformed fields, delayed delivery, duplicate suppression and the privacy boundary. The offscreen viewer exercised the agent handoff against a mock executable. No live agent was contacted.
+
+Ten sequential release CLI calls per query with warm caches, measured by `python3 tools/crashes.py --measure`. Timing includes process launch, system tools, local reads and Python JSON parsing.
+
+| Operation | Median |
+| --- | ---: |
+| Detect integration mode | 4.40 ms |
+| Query 24 hours of journal events and check previous boot | 14.71 ms |
+| Query five preceding minutes and count journal warnings | 6.60 ms |
+
+Journal volume, permissions and storage affect latency. These are on-demand costs. Blackbox's standalone timer stayed disabled on the Omarchy test machine. The ongoing observer reported 47 checks across 3.59 hours, no failed timeline queries and no automatic restarts. Continuous RSS coverage since the earlier upgrade remained below six hours.

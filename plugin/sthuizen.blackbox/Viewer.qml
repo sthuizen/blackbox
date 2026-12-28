@@ -132,6 +132,7 @@ Item {
     }
     function open(payload) {
         window.visible = true
+        if (tab === 5) crashPage.refresh()
         note = ""
         settings.running = true
         alertsReady = false
@@ -144,6 +145,7 @@ Item {
         if (!window.visible) return
         status.running = true
         trackingMode("")
+        if (tab === 5) return
         if (tab === 4) { eventList.running = true; return }
         if (tab === 3 && exploring) { explorer.refresh(false); return }
         if (tab === 3) {
@@ -340,7 +342,7 @@ Item {
         implicitWidth: 920
         implicitHeight: 670
         minimumSize: Qt.size(420,360)
-        onVisibleChanged: if (!visible && root.shell) root.shell.hide("sthuizen.blackbox")
+        onVisibleChanged: if (!visible) { crashPage.confirm = false; if (root.shell) root.shell.hide("sthuizen.blackbox") }
         Shortcut { sequence: "Escape"; onActivated: root.close() }
         Shortcut { sequence: "Ctrl+R"; onActivated: root.refresh() }
         Rectangle {
@@ -370,7 +372,7 @@ Item {
                 RowLayout {
                     spacing: 6
                     Repeater {
-                        model: ["timeline","incidents","settings","processes","alerts"]
+                        model: ["timeline","incidents","settings","processes","alerts","crashes"]
                         Chip {
                             required property string modelData
                             required property int index
@@ -387,6 +389,7 @@ Item {
                                     root.cursor = -1
                                 }
                                 root.tab = index
+                                if (index === 5) crashPage.refresh()
                                 root.note = ""
                                 root.refresh()
                             }
@@ -549,6 +552,15 @@ Item {
                         }
                     }
                     Chip { text: tr.t("copy"); enabled: !!root.summary; onClicked: { reportText.selectAll(); reportText.copy(); reportText.deselect(); root.note = "copied" } }
+                }
+                Crashes {
+                    id: crashPage
+                    objectName: "crashPage"
+                    viewer: root
+                    strings: tr
+                    visible: root.tab === 5
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
                 }
                 ColumnLayout {
                     visible: root.tab === 4

@@ -7,7 +7,7 @@ target="${XDG_CONFIG_HOME:-$HOME/.config}"
 plugin="$target/omarchy/plugins/$id"
 omarchy plugin validate "plugin/$id"
 tools/install-linux.sh
-for file in manifest.json BarWidget.qml Explorer.qml Viewer.qml i18n/en.json; do
+for file in manifest.json BarWidget.qml Explorer.qml Crashes.qml Viewer.qml i18n/en.json; do
     install -Dm644 "plugin/$id/$file" "$plugin/$file"
 done
 omarchy-shell shell rescanPlugins

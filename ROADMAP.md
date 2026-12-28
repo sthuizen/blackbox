@@ -10,8 +10,8 @@ Weeks are planning estimates from the start of phase 9. The 30-day trial is a re
 | 9 | Week 1 · monitoring | RSS trend checks and observer optimization shipped. Long-term assessment continues. |
 | 10 | Shipped | Sustained resource detection, configurable desktop alerts and event history |
 | 11 | Shipped | Historical CPU and RSS graphs and side-by-side executable comparisons from saved peak lists |
-| 12A | Week 2 | Standalone Linux crash, OOM, journal and unexpected shutdown investigation |
-| 12B | Week 3 | Detect the Omarchy watcher, provide time-window evidence to its diagnosis skill and allow manual integration overrides |
+| 12A | Shipped | Structured systemd crash and OOM events, shutdown marker checks, pre-event history and optional standalone alerts |
+| 12B | Shipped | Native watcher detection, manual routing and consent-based evidence handoff to Omarchy’s agent picker |
 | 13 | Week 3 | GPU processes, VRAM, thermal throttling and battery health |
 | 14 | Week 3 | Per-process disk and network activity with explicit permission requirements |
 | 15 | Week 4 | Boot, startup and systemd service analysis |

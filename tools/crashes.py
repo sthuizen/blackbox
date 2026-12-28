@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -82,3 +83,15 @@ with tempfile.TemporaryDirectory() as tmp:
     run("--crashes",code=1)
     assert run("--evidence",at)["warnings"] == -1
 print("Crash and boot evidence, privacy, pre-event coverage, native suppression and standalone delivery passed")
+
+# Optional live latency measurements. Never print event fields or history.
+if "--measure" in sys.argv:
+    import statistics
+    for args in [("--integration",), ("--crashes","1440"),
+                 ("--evidence", str(int(time.time())), "5")]:
+        elapsed = []
+        for _ in range(10):
+            start = time.perf_counter()
+            json.loads(subprocess.check_output(["./blackbox", *args], timeout=12))
+            elapsed.append((time.perf_counter()-start)*1000)
+        print(args[0], "median ms", round(statistics.median(elapsed), 2))
