@@ -114,6 +114,17 @@ ShellRoot {
                     break
                 case 18:
                     if (test.ready(button("hardwarePage").showClients && !button("hardwarePage").enabledTracking)) {
+                        button("processes").clicked()
+                        button("openIo").clicked()
+                        button("ioSpan60").clicked()
+                    }
+                    break
+                case 19:
+                    if (test.ready(button("ioPage").frame && button("ioPage").span===60)) button("ioTcp").clicked()
+                    break
+                case 20:
+                    if (test.ready(button("ioPage").tcp)) {
+                        button("ioBack").clicked()
                         if (p.clean([{minute:1,cpu:"<img>"}]).length !== 0) console.log("TEST FAILED input")
                         else console.log("TEST PASSED")
                         Qt.quit()

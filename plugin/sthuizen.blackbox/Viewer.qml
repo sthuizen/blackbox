@@ -42,6 +42,7 @@ Item {
     readonly property string field: fields[metric]
     Commons.Translations { id: tr; directory: Qt.resolvedUrl("i18n") }
     property bool tracking: false
+    property bool ioVisible: false
     property bool exploring: false
     function showHistory(name) {
         exploring = true
@@ -148,6 +149,7 @@ Item {
         if (tab === 6) { hardwarePage.refresh(); return }
         if (tab === 5) return
         if (tab === 4) { eventList.running = true; return }
+        if (tab === 3 && ioVisible) { ioPage.refresh(); return }
         if (tab === 3 && exploring) { explorer.refresh(false); return }
         if (tab === 3) {
             if (tasks.running) { tasks.pending = true; return }
@@ -381,6 +383,7 @@ Item {
                             text: tr.t(modelData)
                             chosen: root.tab === index
                             onClicked: {
+                                root.ioVisible = false
                                 root.exploring = false
                                 if (index === 3) {
                                     root.memoryRank = root.metric === 1
@@ -628,6 +631,16 @@ Item {
                         }
                     }
                 }
+                Activity {
+                    id: ioPage
+                    objectName: "ioPage"
+                    viewer: root
+                    strings: tr
+                    visible: root.tab === 3 && root.ioVisible
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    onBack: { root.ioVisible=false; root.refresh() }
+                }
                 Explorer {
                     id: explorer
                     objectName: "explorer"
@@ -639,7 +652,7 @@ Item {
                     onBack: { root.exploring = false; root.refresh() }
                 }
                 ColumnLayout {
-                    visible: root.tab === 3 && !root.exploring
+                    visible: root.tab === 3 && !root.exploring && !root.ioVisible
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     spacing: 12
@@ -647,8 +660,9 @@ Item {
                         Chip { text: tr.t("cpu"); chosen: !root.memoryRank; onClicked: root.memoryRank = false }
                         Chip { objectName: "rankRam"; text: tr.t("ram"); chosen: root.memoryRank; onClicked: root.memoryRank = true }
                         Item { Layout.fillWidth: true }
+                        Chip { objectName: "openIo"; text: tr.t("io"); onClicked: { root.ioVisible=true; ioPage.start() } }
                         Chip { objectName: "openHistory"; text: tr.t("history"); primary: true; onClicked: root.showHistory("") }
-                        Label { text: root.dateAt(root.firstMinute) + (root.firstMinute === root.lastMinute ? "" : " – " + root.dateAt(root.lastMinute)) }
+                        Label { Layout.maximumWidth: 215; text: root.dateAt(root.firstMinute) + (root.firstMinute === root.lastMinute ? "" : " – " + root.dateAt(root.lastMinute)) }
                         Chip { text: tr.t("recent"); chosen: !root.held; onClicked: { root.held = false; root.cursor = -1; root.leaders = null; root.refresh() } }
                     }
                     Label {

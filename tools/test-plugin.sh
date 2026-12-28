@@ -14,6 +14,7 @@ export XDG_STATE_HOME="$tmp/state" BB_ROOT="$PWD" BB_TEMP="$tmp"
 ./blackbox --process-monitor on >/dev/null
 ./blackbox --record --count 1 --interval 100
 ./blackbox --hardware-sample
+./blackbox --io-record 250 1
 cat > "$tmp/systemctl" <<'SH'
 #!/usr/bin/env bash
 set -eu

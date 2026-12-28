@@ -245,3 +245,21 @@ A 300 ms separation between DRM observations dominates the process query. This s
 The initial GPU driver lookup rejected a relative sysfs link. Extracting the sanitized basename fixed it. The test laptop lacked standard CPU thermal counters. Checking MP1 and the GPU metrics table version allowed a narrower AMD reader. Tests distinguish thermal bits from power and PROCHOT flags. Simulated counter increases, resets, boot changes, stale samples and repeated minute writes passed. No forced overheating was used. Live VRAM, thermal flags, charge, cycle count and capacity readings matched direct kernel reads.
 
 The running recorder's invocation was unchanged. Over 5.34 hours of the existing observation series there were 68 checks, zero automatic restarts and zero failed timeline queries. The continuous memory trend still had only 4.38 hours on the current invocation. Hardware archive size tracking was added without dropping previous observations. Longer-term results remain pending.
+
+## Phase 14 · Process disk and TCP activity
+
+Blood 0.0.25 with nine locked packages. No additional Blood dependency was needed. The first incremental release build took 12.905 seconds. The executable grew from 6,552,024 to 6,629,848 bytes (+77,824). Check and lint passed. All 41 tests passed on the final run, including 37 cached results.
+
+Local release measurements with warm caches from `python3 tools/io_activity.py --measure` include process startup and child CPU time. Scan cost depends on the number of visible processes, descriptors and sockets.
+
+| Operation | Runs | Median wall time | Median CPU time |
+| --- | ---: | ---: | ---: |
+| Live pair of scans including a one-second wait | 5 | 1,056.68 ms | 56.2 ms |
+| One-hour query against a small archive | 10 | 1.80 ms | 1.63 ms |
+| Three ten-second intervals including the initial scan | 1 | 30,129.02 ms | 117.8 ms |
+
+The short background run used about 0.39% of one CPU core. The first systemd observation interval measured 0.28%. Neither measures sustained cost on a busy server. A separate service keeps the main recorder cadence independent of descriptor walks and the external ss command. The stability observer now measures that service independently.
+
+Blood rejected a try expression for integer parsing with multiple failure variants. Explicit fallback values let the parser reject malformed counters without propagating either error. Typed maps made it straightforward to match PID start times, socket inodes, cookies and owners. The remaining uncertainty comes from independent Linux snapshots. A socket that opens and closes between scans disappears entirely. Results cover established TCP only. Addresses and ports in temporary ss output are discarded.
+
+A controlled storage write and bidirectional loopback transfer identified the test process. Integration checks covered missing ss, privacy defaults, history expiry and SQLite integrity. The viewer passed offscreen navigation and real live and historical reads. The main recorder kept the same invocation during deployment. At 5.59 hours the observer had recorded 72 checks, one earlier invocation change, zero automatic restarts and zero failed timeline queries. The current uninterrupted series was 4.63 hours, still short of the six-hour memory trend threshold.

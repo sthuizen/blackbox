@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**0.9.0** adds GPU process activity, VRAM history, thermal throttle evidence and battery health. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**0.10.0** adds live and historical per-process disk and TCP rates. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
@@ -96,6 +96,31 @@ Queries take a window of 1–43200 minutes and an optional offset of 0–43200 m
 | `rx`, `tx`, `rd`, `wr` | Network receive/send and disk read/write in bytes per second |
 
 `--report` examines individual minutes before downsampling. It flags CPU, RAM or GPU at or above the configured threshold, CPU temperatures of at least 90°C, and disk reads or writes of at least 100 MiB/s. It counts all flagged minutes and prints the first 500. These are configurable diagnostics and fixed heuristics, not causal attribution. Incident reports remain aggregate even with process history enabled.
+
+## Per-process disk and TCP activity
+
+Open **Processes → Disk & TCP** in the tray viewer. Choose **Live** for a one-second measurement, refreshed every ten seconds while open. To investigate a spike, hold it on the Timeline before opening Processes, or choose 1h, 6h, 24h or 7d and page back. Switch between Disk and TCP to see when each peaked. Select a column to sort the displayed processes.
+
+![TCP peak with synthetic process names and rates](docs/activity.png)
+
+Enable **Record process history** in Settings or use the first command below. This also enables CPU and RAM process history. Install the user units with the Omarchy installer or `tools/install-linux.sh`. The additional service is optional and requires the main service to be active.
+
+```sh
+blackbox --process-monitor on
+blackbox --io                     # live JSON, no archive required
+systemctl --user enable --now blackbox-io.service
+# Allow about ten seconds for the first interval
+blackbox --io-history             # most recent 60 minutes
+blackbox --io-history 60 60       # previous hour
+```
+
+Stop only the background I/O sampler with `systemctl --user disable --now blackbox-io.service`. Outside systemd, run `blackbox --io-record` in the foreground. Optional arguments are the interval in milliseconds (250–60000, default 10000) and a positive interval count. Live `--io` accepts just the interval. Turning off process history disables new process measurements. Saved history remains readable.
+
+Live results list up to 20 active processes by combined bytes per second. For each minute, `io.sqlite` saves up to five leaders at the highest observed combined disk rate and separately at the highest TCP rate. A history query returns those two peaks across the selected range. Their times can differ. The total includes matched processes outside the list. These rates cannot establish how many bytes a program transferred over an hour. The range plus offset cannot exceed 10,080 minutes. The worker prunes to the shorter of seven days and configured retention. Keep `io.lock` in place while recording.
+
+- Disk uses [Linux process storage counters](https://man7.org/linux/man-pages/man5/proc_pid_io.5.html). Cached reads may be invisible. Buffered or cancelled writes and waited-for children can affect attribution.
+- TCP uses [ss from iproute2](https://man7.org/linux/man-pages/man8/ss.8.html) and readable process file descriptors. Only established sockets matched across both scans count. Loopback can appear at both ends. Short connections can be missed, and UDP and QUIC are excluded. Missing `ss` leaves disk monitoring available. Endpoint addresses, ports and socket identifiers are never archived.
+- No root privileges are required. Blackbox checks user IDs, PID start times and executable names. It skips inaccessible tasks and sockets shared across visible processes. A scan checks up to 4,096 eligible processes and 65,536 descriptors. The limited flag warns of detected omissions. Even without a warning, these totals cover only visible, matched activity and can differ from device and interface graphs.
 
 ## Hardware monitoring
 
@@ -249,7 +274,7 @@ systemctl --user start blackbox-stability.service
 blackbox-stability
 ```
 
-Every five minutes the observer checks service state, invocation changes, systemd restart count, RSS, CPU as a percentage of one core, archive sizes, raw sample gaps and end-to-end 24-hour timeline query latency. CPU needs two checks of the same invocation. It keeps 2,304 observations locally under `stability/checks.sqlite` and saves `24h.json`, `72h.json` and `168h.json` once each at the first check past those elapsed times. No process lists or query output are saved by the observer. Run `blackbox-stability` for the rolling summary. Disable with `systemctl --user disable --now blackbox-stability.timer`.
+The observer measures I/O service RSS, CPU and archive size separately from the main recorder. Every five minutes the observer checks service state, invocation changes, systemd restart count, RSS, CPU as a percentage of one core, archive sizes, raw sample gaps and end-to-end 24-hour timeline query latency. CPU needs two checks of the same invocation. It keeps 2,304 observations locally under `stability/checks.sqlite` and saves `24h.json`, `72h.json` and `168h.json` once each at the first check past those elapsed times. No process lists or query output are saved by the observer. Run `blackbox-stability` for the rolling summary. Disable with `systemctl --user disable --now blackbox-stability.timer`.
 
 Sleep, logout, clock changes and intentional stops can create gaps. Compare observer and sample gaps before diagnosing a crash. The observer reads at most 15 minutes of recent timestamps from bounded log tails. It can miss short outages and cannot reconstruct missing data.
 
@@ -287,7 +312,7 @@ The recorder samples once per second by default. It runs under your user manager
 
 ### Storage and privacy
 
-Blackbox records UTC timestamps, sample durations and aggregate CPU, RAM, disk and network counters. Optional process history also stores executable basenames, PIDs, CPU and RSS. Executable names can reveal which apps you use. Arguments, full paths, window titles and network payloads are excluded. Activity patterns may still reveal when you use your computer.
+Blackbox records UTC timestamps, sample durations and aggregate CPU, RAM, disk and network counters. Optional process history also stores executable basenames, PIDs, CPU, RSS and optional disk and TCP rates. Executable names can reveal which apps you use. Arguments, full paths, window titles and network payloads are excluded. Activity patterns may still reveal when you use your computer.
 
 Files live in `$XDG_STATE_HOME/blackbox`, falling back to `~/.local/state/blackbox`. The recorder service uses a private directory (0700) and umask 0077. A kernel lock on `writer.lock` prevents duplicate writers. Leave that file in place while recording. To clear history, stop the recorder and remove `current.jsonl` and `previous.jsonl` from this directory.
 
@@ -297,7 +322,7 @@ The writer requests a data flush about every 30 seconds, on rotation and on the 
 
 The additional `history.sqlite` archive keeps one peak row per UTC minute for seven days by default. It is outside the 16 MiB raw log limit. The recorder saves the first reading in each minute, updates about every ten seconds and finalizes at the next minute boundary or finite capture end. An abrupt stop can lose the latest peak update. The archive starts with new samples after upgrading. Existing raw files remain readable. Archive errors go to the service journal and raw recording can continue.
 
-To remove all collected history, stop the recorder, hardware timer and stability timer and close the viewer first. In the Blackbox state directory remove the two JSONL files and the `stability/` directory, `processes.sqlite`, `hardware.sqlite` and `history.sqlite` together with any associated `-wal` and `-shm` files. Keep `settings.json` to preserve preferences.
+To remove all collected history, stop the recorder, I/O service, hardware timer and stability timer and close the viewer first. In the Blackbox state directory remove the two JSONL files and the `stability/` directory, `processes.sqlite`, `io.sqlite`, `hardware.sqlite` and `history.sqlite` together with any associated `-wal` and `-shm` files. Keep `settings.json` to preserve preferences.
 
 ## Terminal dashboard
 
@@ -350,6 +375,7 @@ blood build --release -o blackbox
 python3 tools/smoke.py
 python3 tools/recorder.py
 python3 tools/processes.py
+python3 tools/io_activity.py
 python3 tools/explorer.py
 python3 tools/stability.py
 python3 tools/dashboard.py
