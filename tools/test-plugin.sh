@@ -15,6 +15,13 @@ export XDG_STATE_HOME="$tmp/state" BB_ROOT="$PWD" BB_TEMP="$tmp"
 ./blackbox --record --count 1 --interval 100
 ./blackbox --hardware-sample
 ./blackbox --io-record 250 1
+python3 - <<'SEED'
+import os, sqlite3, time
+minute = int(time.time() // 60)
+with sqlite3.connect(os.environ["XDG_STATE_HOME"] + "/blackbox/history.sqlite") as db:
+    db.executemany("INSERT OR REPLACE INTO peaks VALUES(?,?,?,?,?,?,?,?,?,?)",
+        ((minute-i, 85 if i==10 else 8, 45, 0, 0, 0, 0, -1, 55, -1) for i in range(1,181)))
+SEED
 cat > "$tmp/systemctl" <<'SH'
 #!/usr/bin/env bash
 set -eu

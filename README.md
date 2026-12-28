@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**0.11.0** adds boot comparisons, startup charts and systemd service diagnostics. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**0.12.0** compares recent activity with local historical baselines and opens unusual peaks on the timeline. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
@@ -96,6 +96,26 @@ Queries take a window of 1–43200 minutes and an optional offset of 0–43200 m
 | `rx`, `tx`, `rd`, `wr` | Network receive/send and disk read/write in bytes per second |
 
 `--report` examines individual minutes before downsampling. It flags CPU, RAM or GPU at or above the configured threshold, CPU temperatures of at least 90°C, and disk reads or writes of at least 100 MiB/s. It counts all flagged minutes and prints the first 500. These are configurable diagnostics and fixed heuristics, not causal attribution. Incident reports remain aggregate even with process history enabled.
+
+## Anomalies and local baselines
+
+Open **Incidents → Anomalies**. Choose 15 minutes, one hour, six hours or one day. The arrows move between windows. Select an event to hold the peak minute on Timeline, then open Processes to investigate. **Baselines** shows sample counts, medians, 95th percentiles, thresholds and flagged minutes. The view checks for a new minute while open. It leaves existing incident thresholds and desktop notifications unchanged.
+
+![Synthetic examples of unusual peaks and their local baselines](docs/anomalies.png)
+
+```sh
+blackbox --anomalies          # last 60 completed minutes
+blackbox --anomalies 360      # last six hours
+blackbox --anomalies 60 60    # previous hour
+```
+
+The CLI reads the existing minute archive on demand and prints JSON. The window is 1–1,440 minutes. Window plus offset is limited to 43,200 minutes. Times are Unix minutes. The current minute is always excluded. No extra recorder, model, service, network access or data file is required.
+
+Each of nine metrics uses its own valid minute peaks in the 24 hours immediately **before** the selected window. The window under review cannot influence its reference. A metric needs 60 valid earlier minutes and at least one observation in the window. Gaps and unavailable sensors are skipped. If history is short, try a smaller window. With one-day retention a full-day review will lack earlier samples.
+
+A high peak must exceed the nearest-rank 95th percentile and reach the median plus the greater of six median absolute deviations (MAD) and a minimum rise. Even-sized medians round down. The minimum rises are 15 percentage points for CPU and GPU, 5 points for RAM, 8 °C for temperature, 5 W for battery power, 1 MiB/s for either network direction and 10 MiB/s for disk reads or writes. These are initial heuristics. A change in workload or sampling interval can shift the results. A familiar heavy workload may never cross the threshold.
+
+Consecutive flagged minutes for one metric form one event. Missing minutes break the run. Tied peaks use the latest minute. The report includes the newest 200 events, the full event count and per-metric counts. A threshold of -1 indicates insufficient baseline data. Raw values use percent, °C, mW and bytes per second. The detector looks for high activity only. An event can reflect normal work, and a minute peak does not establish sustained use or a cause.
 
 ## Boot and service analysis
 
@@ -397,6 +417,7 @@ python3 tools/recorder.py
 python3 tools/processes.py
 python3 tools/io_activity.py
 python3 tools/boot.py
+python3 tools/anomalies.py
 python3 tools/explorer.py
 python3 tools/stability.py
 python3 tools/dashboard.py

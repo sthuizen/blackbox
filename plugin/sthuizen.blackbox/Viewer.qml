@@ -42,6 +42,8 @@ Item {
     readonly property string field: fields[metric]
     Commons.Translations { id: tr; directory: Qt.resolvedUrl("i18n") }
     property bool tracking: false
+    property bool anomalyVisible: false
+    property int inspectMinute: -1
     property bool ioVisible: false
     property bool exploring: false
     function showHistory(name) {
@@ -147,6 +149,7 @@ Item {
         if (!window.visible) return
         status.running = true
         trackingMode("")
+        if (tab === 1 && anomalyVisible) { anomalyPage.refresh(); return }
         if (tab === 7) return
         if (tab === 6) { hardwarePage.refresh(); return }
         if (tab === 5) return
@@ -169,6 +172,7 @@ Item {
         query.running = true
     }
     function jump(size, back) {
+        inspectMinute = -1
         span = size
         offset = Math.max(0, Math.min(43200-size, back))
         held = false
@@ -272,6 +276,12 @@ Item {
                 else {
                     try { root.points = root.clean(JSON.parse(text.slice(0, 120000))) }
                     catch (e) { root.points = [] }
+                    if (root.inspectMinute>=0 && root.tab===0) {
+                        root.cursor=root.points.findIndex(p=>p.minute===root.inspectMinute)
+                        root.held=root.cursor>=0
+                        root.inspectMinute=-1
+                        chart.requestPaint()
+                    }
                 }
             }
         }
@@ -386,6 +396,8 @@ Item {
                             text: tr.t(modelData)
                             chosen: root.tab === index
                             onClicked: {
+                                root.anomalyVisible = false
+                                root.inspectMinute = -1
                                 root.ioVisible = false
                                 root.exploring = false
                                 if (index === 3) {
@@ -408,7 +420,7 @@ Item {
                 }
                 Rectangle { Layout.fillWidth: true; height: 1; color: root.tile }
                 RowLayout {
-                    visible: root.tab < 2
+                    visible: root.tab < 2 && !root.anomalyVisible
                     spacing: 5
                     Repeater {
                         model: ["1h","6h","24h","7d","30d"]
@@ -538,10 +550,22 @@ Item {
                     Label { text: tr.t("archive"); color: root.faint; Layout.fillWidth: true }
                 }
                 ColumnLayout {
-                    visible: root.tab === 1
+                    visible: root.tab === 1 && !root.anomalyVisible
                     Layout.fillHeight: true
                     Layout.fillWidth: true
-                    Label { text: tr.t("evidence"); Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                    RowLayout {
+                        Label { text: tr.t("evidence"); Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        Chip {
+                            objectName: "openAnomalies"
+                            text: tr.t("anomalies")
+                            primary: true
+                            onClicked: {
+                                root.anomalyVisible=true
+                                anomalyPage.details=false
+                                anomalyPage.jump(Math.min(1440,root.span),root.offset)
+                            }
+                        }
+                    }
                     Controls.ScrollView {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -560,6 +584,23 @@ Item {
                         }
                     }
                     Chip { text: tr.t("copy"); enabled: !!root.summary; onClicked: { reportText.selectAll(); reportText.copy(); reportText.deselect(); root.note = "copied" } }
+                }
+                Anomalies {
+                    id: anomalyPage
+                    objectName: "anomalyPage"
+                    viewer: root
+                    strings: tr
+                    visible: root.tab === 1 && root.anomalyVisible
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    onBack: { root.anomalyVisible=false; root.refresh() }
+                    onInspect: (metric, minute) => {
+                        root.anomalyVisible=false
+                        root.tab=0
+                        root.metric=root.fields.indexOf(metric)
+                        root.jump(60,Math.floor(Date.now()/60000)-minute-30)
+                        root.inspectMinute=minute
+                    }
                 }
                 Boot {
                     id: bootPage

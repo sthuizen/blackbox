@@ -15,7 +15,7 @@ Weeks are planning estimates from the start of phase 9. The 30-day trial is a re
 | 13 | Shipped | Live DRM processes, hardware history, thermal throttle detection and battery health on supported Linux hardware |
 | 14 | Shipped | Opt-in per-process disk and established TCP rates, live and archived peaks. UDP, QUIC and short-lived flow accounting remain open. |
 | 15 | Shipped | Boot stage comparison, system and user startup charts, service states, failures and restart counts |
-| 16 | Week 4 | Anomaly detection using local historical baselines |
+| 16 | Shipped | High minute peaks against local 24-hour baselines, per-metric coverage and timeline inspection |
 | 17 | Week 5 | Zoomable charts and incident replay |
 | 18 | Week 5 | Redactable HTML, CSV and JSON diagnostic exports |
 | 19 | Week 6 | High-resolution capture around incidents |

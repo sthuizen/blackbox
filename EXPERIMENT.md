@@ -282,3 +282,20 @@ The first attempt combined two fallible JSON lookups with fallback expressions i
 On the test machine, some of the slowest service activations happened after manager startup. Separating those by monotonic start time avoided misclassifying later work. Three inactive user units had skipped execution conditions. The initial filter treated these as failures. The corrected view keeps them in the full list and a fixture covers that case. Current timings agreed with systemd-analyze. Synthetic tests include reversed timestamps, missing managers, unavailable history, PID validation and filtering. Earlier boots supply stage totals only. A later activation can replace the startup timing for a service.
 
 Deployment preserved the main recorder invocation. Across 76 observations over 5.92 hours, the series showed one earlier invocation change, zero automatic restarts and zero failed timeline queries. The latest uninterrupted series was 4.96 hours. Long-term memory and stability assessments remain open.
+
+## Phase 16 · Local historical baselines
+
+Blood 0.0.25 with nine locked packages. The first incremental release build took 10.843 seconds. The executable grew from 6,666,712 to 6,719,960 bytes (+53,248). Check and lint passed. All 47 Blood tests passed, with 43 cached on the final run.
+
+Ten warm release runs per window using `python3 tools/anomalies.py --measure` and a synthetic SQLite archive gave the following medians. Wall time includes CLI launch, query, detection, serialization and Python decoding. CPU measures child time.
+
+| Review window | Earlier minutes | Wall time | CPU time |
+| --- | ---: | ---: | ---: |
+| 60 minutes | 1,440 | 4.01 ms | 3.80 ms |
+| 1,440 minutes | 1,440 | 6.47 ms | 6.04 ms |
+
+The detector reuses the minute archive and runs on request. It adds no work to the background sampler. The first check found two private names already defined in other Blood files. Naming the record MetricBaseline and the function detect_anomalies resolved the namespace collisions. Integer medians, absolute deviations and nearest-rank percentiles kept the calculation deterministic. The minimum rises and six-MAD rule have yet to be calibrated across machines.
+
+Tests covered a flat baseline, invalid values, missing sensors, the 60-observation boundary, gaps, isolated windows, event grouping and truncation. An independent local SQLite and Python calculation agreed with the Blood thresholds and event counts across all four viewer windows. The full-day window had no earlier observations on the test machine. The viewer now distinguishes unavailable comparisons from quiet windows. Selecting a real event held its metric and peak minute on Timeline. Only synthetic examples are published.
+
+The existing observer recorded 97 checks over 7.68 hours, one earlier invocation change, zero automatic restarts and zero failed timeline queries. The latest six-hour RSS window had successive two-hour medians of 8,904, 8,908 and 9,308 KiB. The 404 KiB rise was below the investigation threshold. The recorder invocation remained unchanged through this installation. Monitoring continues for the longer milestones.

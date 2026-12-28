@@ -141,6 +141,24 @@ ShellRoot {
                     break
                 case 23:
                     if (test.ready(button("bootPage").snapshot?.user && button("bootPage").rows[0]?.activation_us===400000)) {
+                        p.span=60; p.offset=0
+                        button("incidents").clicked()
+                        button("openAnomalies").clicked()
+                    }
+                    break
+                case 24:
+                    if (test.ready(button("anomalyPage").report?.total===1)) button("anomalyStats").clicked()
+                    break
+                case 25:
+                    if (test.ready(button("anomalyPage").rows.length===9)) button("anomalyEvents").clicked()
+                    break
+                case 26:
+                    if (test.ready(button("anomalyPage").rows.length===1)) {
+                        button("anomalyRow").clicked()
+                    }
+                    break
+                case 27:
+                    if (test.ready(p.held && p.point?.cpu===85 && p.tab===0)) {
                         if (p.clean([{minute:1,cpu:"<img>"}]).length !== 0) console.log("TEST FAILED input")
                         else console.log("TEST PASSED")
                         Qt.quit()
