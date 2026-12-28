@@ -1,0 +1,155 @@
+namespace blackbox
+
+priv struct SocketSample { cookie: str, bytes: Pair }
+
+priv struct IoProcess { start: u64, name: str, disk: Option<Pair> }
+
+priv struct IoScan {
+    tick: u64 = 0,
+    processes: Map<u64,IoProcess> = Map.new(),
+    sockets: Map<u64,SocketSample> = Map.new(),
+    owners: Map<u64,u64> = Map.new(),
+    tcp: bool = false, limited: bool = false,
+}
+
+priv fn storage_counters(raw: str) -> Option<Pair> {
+    let read = status_fields(raw,"\nread_bytes:")
+    let written = status_fields(raw,"\nwrite_bytes:")
+    if read.len() != 1 || written.len() != 1 { return .None }
+    let x = std.num.parse_u64(read[0]) ?? std.u64.MAX
+    let y = std.num.parse_u64(written[0]) ?? std.u64.MAX
+    if x == std.u64.MAX || y == std.u64.MAX { return .None }
+    .Some(Pair { first: x, second: y })
+}
+
+// ss -e -i -O returns one line per socket. Keep only identity and byte
+// counters in memory. Linux omits zero byte counters on some versions.
+priv fn socket_line(mut scan: IoScan, line: str) {
+    if line.len() > 16384 { scan.limited = true; return }
+    let ino: u64 = 0
+    let cookie = ""
+    let rx: u64 = 0
+    let tx: u64 = 0
+    let counters_seen = false
+    for word in words(line) {
+        if word.starts_with("ino:") { ino = std.num.parse_u64(word[4..]) ?? 0 }
+        if word.starts_with("sk:") { cookie = word[3..].clone() }
+        if word.starts_with("bytes_received:") {
+            rx = std.num.parse_u64(word[15..]) ?? std.u64.MAX
+            counters_seen = true
+        }
+        if word.starts_with("bytes_sent:") {
+            tx = std.num.parse_u64(word[11..]) ?? std.u64.MAX
+            counters_seen = true
+        }
+    }
+    if ino == 0 || cookie.is_empty() || cookie == "0" || !counters_seen || rx == std.u64.MAX || tx == std.u64.MAX {
+        scan.limited = true
+        return
+    }
+    scan.sockets.insert(ino, SocketSample { cookie: move cookie, bytes: Pair { first: rx, second: tx } })
+}
+
+priv fn socket_owner(mut scan: IoScan, target: str, pid: u64) {
+    if !target.starts_with("socket:[") || !target.ends_with("]") { return }
+    let ino = std.num.parse_u64(target[8..target.len()-1]) ?? 0
+    if !scan.sockets.contains(ino) { return }
+    let prev = scan.owners.lookup(ino) ?? pid
+    if prev != pid { scan.limited = true }
+    scan.owners.insert(ino,if prev == pid { pid } else { 0 })
+}
+
+priv fn io_scan() -> IoScan needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
+    let scan = IoScan { tick: std.sys.Clock.now() }
+    let ids = status_fields(std.sys.Fs.read_text("/proc/self/status") ?? "", "\nUid:")
+    if ids.is_empty() { return move scan }
+    if capture("ss", ["-HtinOe","state","established"]) is .Some(text) {
+        scan.tcp = true
+        for line in text.lines() { if !line.trim().is_empty() { socket_line(mut scan, line) } }
+    }
+    let inspected: u64 = 0
+    for entry in std.sys.Fs.list("/proc") ?? [] {
+        let pid = std.num.parse_u64(entry.name) ?? 0
+        if pid == 0 { continue }
+        let dir = "/proc/$pid"
+        let exe = std.sys.Fs.read_link("$dir/exe") ?? ""
+        if exe.is_empty() { continue }
+        if own_rss(std.sys.Fs.read_text("$dir/status") ?? "",ids[0]).is_none() { continue }
+        let .Some(ticks) = proc_ticks(std.sys.Fs.read_text("$dir/stat") ?? "") else { continue }
+        let disk = storage_counters(std.sys.Fs.read_text("$dir/io") ?? "")
+        scan.processes.insert(pid, IoProcess { start: ticks.start, name: safe_exe(exe), disk })
+        if scan.processes.len() >= 4096 { scan.limited = true; break }
+        if scan.sockets.len() == 0 || inspected >= 65536 { continue }
+        for fd in std.sys.Fs.list("$dir/fd") ?? [] {
+            if inspected >= 65536 { scan.limited = true; break }
+            inspected += 1
+            let target = std.sys.Fs.read_link("$dir/fd/${fd.name}") ?? ""
+            socket_owner(mut scan,target,pid)
+        }
+    }
+    move scan
+}
+
+@derive(std.Json)
+priv struct IoRow { pid: u64, name: str, input_bps: u64, output_bps: u64 }
+
+@derive(std.Json)
+priv struct IoFrame {
+    stamp: i64, elapsed_ms: u64, observed: u64 = 0, total_bps: u64 = 0,
+    limited: bool, rows: Vec<IoRow> = [],
+}
+
+priv fn byte_delta(old: Pair, cur: Pair) -> Option<Pair> {
+    if old.first > cur.first || old.second > cur.second { return .None }
+    .Some(Pair { first: cur.first-old.first, second: cur.second-old.second })
+}
+
+priv fn attribute(mut totals: Map<u64,Pair>, pid: u64, delta: Pair) {
+    let prev = totals.lookup(pid) ?? Pair { first: 0, second: 0 }
+    if delta.first > std.u64.MAX-prev.first || delta.second > std.u64.MAX-prev.second { return }
+    totals.insert(pid,Pair { first: prev.first + delta.first, second: prev.second + delta.second })
+}
+
+priv fn io_frame(a: IoScan, b: IoScan, network_io: bool, stamp: i64, limit: u64) -> IoFrame {
+    let ms = if b.tick > a.tick { (b.tick-a.tick)/1000000 } else { 0 }
+    let f = IoFrame { stamp, elapsed_ms: ms, limited: a.limited || b.limited }
+    if ms == 0 || ms > 120000 { return move f }
+    let net: Map<u64,Pair> = Map.new()
+    if network_io {
+        for ino in b.sockets.keys_view() {
+            let pid = b.owners.lookup(ino) ?? 0
+            if pid == 0 || (a.owners.lookup(ino) ?? 0) != pid { continue }
+            let .Some(old) = a.sockets.get_view(ino) else { continue }
+            let .Some(cur) = b.sockets.get_view(ino) else { continue }
+            if old.cookie != cur.cookie { continue }
+            if byte_delta(old.bytes, cur.bytes) is .Some(delta) { attribute(mut net,pid,delta) }
+        }
+    }
+    for pid in b.processes.keys_view() {
+        let .Some(old) = a.processes.get_view(pid) else { continue }
+        let .Some(cur) = b.processes.get_view(pid) else { continue }
+        if old.start != cur.start || old.name != cur.name { continue }
+        let bytes = net.lookup(pid)
+        if !network_io {
+            let .Some(x) = old.disk else { continue }
+            let .Some(y) = cur.disk else { continue }
+            bytes = byte_delta(x,y)
+        }
+        let .Some(delta) = bytes else { continue }
+        if delta.first > std.u64.MAX/1000 || delta.second > std.u64.MAX/1000 { continue }
+        let input = delta.first*1000/ms
+        let output = delta.second*1000/ms
+        if input > 4000000000000 || output > 4000000000000 { continue }
+        f.observed += 1
+        if input+output == 0 { continue }
+        f.total_bps += input+output
+        f.rows.push(IoRow { pid, name: cur.name.clone(), input_bps: input, output_bps: output })
+    }
+    f.rows.sort_by { x,y =>
+        let l = x.input_bps+x.output_bps
+        let r = y.input_bps+y.output_bps
+        if l > r || (l == r && x.pid < y.pid) { .Less } else if l == r && x.pid == y.pid { .Equal } else { .Greater }
+    }
+    if f.rows.len() > limit { f.rows = f.rows.slice(0,limit) }
+    move f
+}

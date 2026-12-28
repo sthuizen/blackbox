@@ -43,3 +43,8 @@ assert trend(series[:25]+series[30:])["status"] == "insufficient_data"
 assert trend(series[:-1]+[dict(series[-1], invocation="new")])["status"] == "insufficient_data"
 assert trend([dict(r, rss_kib=8400) for r in series])["status"] == "below_growth_threshold"
 print("RSS trend, coverage and restart checks passed")
+
+usage = tracker["usage"]
+unit = {"InvocationID":"io","CPUUsageNSec":"200000000"}
+assert usage(unit, {"mono":1,"invocation":"recorder"}, 11, "io_")[-1] is None
+assert usage(unit, {"mono":1,"io_invocation":"io","io_cpu_ns":100000000}, 11, "io_")[-1] == 1.0

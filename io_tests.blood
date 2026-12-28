@@ -1,0 +1,43 @@
+namespace blackbox
+
+test "storage counters exclude character I/O and cancelled write counts" {
+    let raw = "rchar: 10000\nwchar: 15000\nread_bytes: 300\nwrite_bytes: 600\ncancelled_write_bytes: 200\n"
+    let p = storage_counters(raw).unwrap_or(Pair { first: 0, second: 0 })
+    assert p.first == 300 && p.second == 600
+    assert storage_counters("rchar: 70\ncancelled_write_bytes: 30\n").is_none()
+    assert storage_counters(raw.replace("300","invalid")).is_none()
+    assert byte_delta(p,Pair { first: 100,second: 700 }).is_none()
+}
+
+priv fn example_scan(tick: u64, amount: u64) -> IoScan {
+    let s = IoScan { tick, tcp: true }
+    s.processes.insert(42, IoProcess { start: 77, name: "demo", disk: .Some(Pair { first: amount, second: amount*2 }) })
+    socket_line(mut s, "0 0 address address ino:192 sk:4af bytes_sent:$amount bytes_received:${amount*4}")
+    socket_owner(mut s,"socket:[192]",42)
+    move s
+}
+
+test "match TCP sockets by inode cookie and stable exclusive owner" {
+    let a = example_scan(1,100)
+    let b = example_scan(500000001,200)
+    socket_owner(mut b,"socket:[192]",42)
+    let tcp = io_frame(a,b,true,1,5)
+    assert tcp.rows.len() == 1
+    assert tcp.rows[0].input_bps == 800 && tcp.rows[0].output_bps == 200
+    socket_line(mut b, "ino:192 sk:dead bytes_sent:4000 bytes_received:8000")
+    assert io_frame(a,b,true,1,5).observed == 0
+    socket_line(mut b, "ino:192 sk:4af bytes_sent:4000 bytes_received:8000")
+    socket_owner(mut b,"socket:[192]",43)
+    assert io_frame(a,b,true,1,5).observed == 0
+    assert b.limited
+}
+
+test "new process with reused PID cannot inherit disk or TCP activity" {
+    let a = example_scan(1,100)
+    let b = example_scan(1000000001,200)
+    let disk = io_frame(a,b,false,7,5)
+    assert disk.total_bps == 300 && disk.observed == 1
+    b.processes.insert(42,IoProcess { start: 78, name: "demo", disk: .Some(Pair { first: 500,second: 700 }) })
+    assert io_frame(a,b,true,7,5).observed == 0
+    assert io_frame(a,b,false,7,5).observed == 0
+}

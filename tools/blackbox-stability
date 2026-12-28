@@ -17,9 +17,9 @@ directory = root / "stability"
 milestones = (24, 72, 168)
 
 
-def service():
+def service(name="blackbox.service"):
     keys = "ActiveState,InvocationID,MainPID,CPUUsageNSec,NRestarts"
-    result = subprocess.run(["systemctl", "--user", "show", "blackbox.service", "-p", keys],
+    result = subprocess.run(["systemctl", "--user", "show", name, "-p", keys],
                             text=True, capture_output=True, timeout=8)
     fields = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
     return fields
@@ -61,9 +61,7 @@ def gaps(since, now):
     return sorted(stamps)
 
 
-def observe(prev):
-    unit = service()
-    now = time.time()
+def usage(unit, prev, mono, prefix=""):
     inv = unit.get("InvocationID", "")
     pid = int(unit.get("MainPID") or 0)
     try:
@@ -74,10 +72,20 @@ def observe(prev):
     cpu_ns = unit.get("CPUUsageNSec", "")
     cpu_ns = int(cpu_ns) if cpu_ns.isdecimal() else None
     cpu = None
+    if (prev and inv and prev.get(prefix+"invocation") == inv and cpu_ns is not None
+            and prev[prefix+"cpu_ns"] is not None and cpu_ns >= prev[prefix+"cpu_ns"] and mono > prev["mono"]):
+        cpu = round((cpu_ns - prev[prefix+"cpu_ns"]) / 1e7 / (mono - prev["mono"]), 4)
+
+    return inv, pid, rss, cpu_ns, cpu
+
+
+def observe(prev):
+    unit = service()
+    io_unit = service("blackbox-io.service")
+    now = time.time()
     mono = time.monotonic()
-    if (prev and inv and prev["invocation"] == inv and cpu_ns is not None
-            and prev["cpu_ns"] is not None and cpu_ns >= prev["cpu_ns"] and mono > prev["mono"]):
-        cpu = round((cpu_ns - prev["cpu_ns"]) / 1e7 / (mono - prev["mono"]), 4)
+    inv, pid, rss, cpu_ns, cpu = usage(unit, prev, mono)
+    io_inv, _, io_rss, io_ns, io_cpu = usage(io_unit, prev, mono, "io_")
 
     def size(name):
         try:
@@ -95,6 +103,8 @@ def observe(prev):
                 cpu_pct=cpu, last_sample=latest, samples=len(stamps), gap_s=round(longest,2),
                 raw_bytes=size("current.jsonl")+size("previous.jsonl"),
                 history_bytes=size("history.sqlite")+size("history.sqlite-wal"),
+                io_invocation=io_inv, io_rss_kib=io_rss, io_cpu_ns=io_ns, io_cpu_pct=io_cpu,
+                io_bytes=size("io.sqlite")+size("io.sqlite-wal"),
                 hardware_bytes=size("hardware.sqlite")+size("hardware.sqlite-wal"),
                 process_bytes=size("processes.sqlite")+size("processes.sqlite-wal"),
                 query_ms=query_ms() if pid else None)
@@ -144,7 +154,7 @@ def summary(rows):
                 empty_checks=sum(r["samples"] == 0 for r in rows),
                 longest_sample_gap_s=max(r["gap_s"] for r in rows),
                 longest_observer_gap_s=round(max((b["at"]-a["at"] for a,b in zip(rows,rows[1:])), default=0),2),
-                **{key: series(key) for key in ("rss_kib","cpu_pct","raw_bytes","history_bytes","process_bytes","hardware_bytes","query_ms")})
+                **{key: series(key) for key in ("rss_kib","cpu_pct","raw_bytes","history_bytes","process_bytes","hardware_bytes","io_bytes","io_rss_kib","io_cpu_pct","query_ms")})
 
 
 def save(db, point):

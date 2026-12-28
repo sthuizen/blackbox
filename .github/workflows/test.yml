@@ -35,5 +35,6 @@ jobs:
           python3 tools/alerts.py
           python3 tools/crashes.py
           python3 tools/hardware.py
+          python3 tools/io_activity.py
           python3 tools/plugin.py
           timeout 30 python3 tools/dashboard.py

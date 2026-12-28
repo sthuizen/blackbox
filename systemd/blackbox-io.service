@@ -1,0 +1,18 @@
+[Unit]
+Description=Blackbox per-process disk and TCP history
+After=blackbox.service
+PartOf=blackbox.service
+Requisite=blackbox.service
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/blackbox --io-record
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=2 3
+UMask=0077
+NoNewPrivileges=yes
+Nice=10
+
+[Install]
+WantedBy=blackbox.service

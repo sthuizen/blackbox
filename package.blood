@@ -1,6 +1,6 @@
 Package {
     name: "blackbox"
-    version: "0.9.0"
+    version: "0.10.0"
     entry: "blackbox.main"
     ffi: Ffi {}
     deps: [
