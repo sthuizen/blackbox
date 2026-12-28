@@ -1,0 +1,37 @@
+# Blackbox roadmap
+
+Blackbox records local Linux performance history so you can investigate slowdowns even when nothing crashes. The Blood recorder and terminal tools work independently of the desktop. On Omarchy, extend the existing crash watcher and agent with evidence from before an event. On other distributions, offer standalone diagnostics. Keep AI optional everywhere.
+
+Weeks are planning estimates from the start of phase 9. The 30-day trial is a release gate and may extend the schedule.
+
+| Phase | Target | Work |
+| --- | --- | --- |
+| 1–8 | Shipped | CLI, terminal dashboard, recorder, SQLite timeline, native viewer, Omarchy tray, reports and per-process peaks |
+| 9 | Week 1 | Track stability, flag sustained RSS growth, profile and reduce overhead |
+| 10 | Week 1 | Detect sustained resource incidents, configure alerts and notify through the desktop |
+| 11 | Week 2 | Historical process explorer, graphs and application comparisons |
+| 12A | Week 2 | Standalone Linux crash, OOM, journal and unexpected shutdown investigation |
+| 12B | Week 3 | Detect the Omarchy watcher, provide time-window evidence to its diagnosis skill and allow manual integration overrides |
+| 13 | Week 3 | GPU processes, VRAM, thermal throttling and battery health |
+| 14 | Week 3 | Per-process disk and network activity with explicit permission requirements |
+| 15 | Week 4 | Boot, startup and systemd service analysis |
+| 16 | Week 4 | Anomaly detection using local historical baselines |
+| 17 | Week 5 | Zoomable charts and incident replay |
+| 18 | Week 5 | Redactable HTML, CSV and JSON diagnostic exports |
+| 19 | Week 6 | High-resolution capture around incidents |
+| 20 | Week 6 | Compare equivalent Blood, Rust and C collectors |
+| 21 | Week 7 | Security review, stress and recovery tests, 30-day assessment |
+| 22 | Week 8 | Target v1.0, Arch packaging, AUR, automated releases and Omarchy proposal |
+| 23 | Weeks 9–10 | Standalone Linux graphical interface |
+| 24 | Weeks 11–12 | Optional AI troubleshooting, agent skill, local models and cloud adapters |
+| 25 | Weeks 13–14 | Cross-distribution packaging and testing |
+
+## Integration boundaries
+
+Use the desktop notification daemon for resource alerts. Avoid duplicate crash and OOM notices where native services already handle them. Preserve a direct CLI recorder for systems without systemd. Prioritize Omarchy and Arch, then Ubuntu, Debian and Fedora. Expand testing to Mint, Pop!_OS, openSUSE and NixOS as packaging allows.
+
+The proposed AI integration would support existing agents such as Codex, Claude Code and OpenCode, and offline analysis with Ollama. Show users the diagnostic payload, require explicit consent before external transmission and require approval for system changes. Monitoring must work without an account, AI or network access.
+
+## Release targets
+
+Measure at a documented sampling interval and workload. Aim for under 1% of one core, under 15 MiB recorder RSS, under 50 MiB for seven days of default storage, historical queries under 100 ms and 30 crash-free days. Track build cost, diagnostics, language limitations and runtime results in the [experiment log](EXPERIMENT.md). Keep personal diagnostics out of published examples.

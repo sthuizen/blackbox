@@ -235,13 +235,6 @@ Python 3.11+ is used for development checks and the optional stability experimen
 
 ## Roadmap
 
-1. **Live CLI** — complete initial implementation.
-2. **Interactive dashboard** — complete with keyboard navigation and scrolling graphs.
-3. **Background recorder** — complete with rotation, recovery and a systemd user unit.
-4. **SQLite timeline** — minute peaks and bounded time-range queries.
-5. **Native viewer** — a Qt Quick window hosted by Omarchy.
-6. **Omarchy integration** — tray widget, theme, panel shortcut and service controls.
-7. **Incident summaries** — UTC reports from measured threshold crossings.
-8. **Process history** — per-peak CPU and RSS rankings with ongoing stability measurements.
+See the [phase-by-phase roadmap](ROADMAP.md) for resource alerts, standalone Linux diagnostics, integration with Omarchy’s crash watcher and optional AI troubleshooting.
 
 Independent experiment, unaffiliated with Omarchy or Blood. [MIT licensed](LICENSE).
