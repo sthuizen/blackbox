@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as tmp:
     point.update(state="active", restarts=0, samples=1, gap_s=1, invocation="a")
     with sqlite3.connect(":memory:") as db:
         db.execute("CREATE TABLE checks(id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
-        for h in (0, 23, 24, 72, 168):
+        for h in (0, 23, 24, 72, 168, 720):
             if h == 23:
                 point.update(state="inactive", samples=0)
             if h == 24:
@@ -48,3 +48,25 @@ usage = tracker["usage"]
 unit = {"InvocationID":"io","CPUUsageNSec":"200000000"}
 assert usage(unit, {"mono":1,"invocation":"recorder"}, 11, "io_")[-1] is None
 assert usage(unit, {"mono":1,"io_invocation":"io","io_cpu_ns":100000000}, 11, "io_")[-1] == 1.0
+
+with tempfile.TemporaryDirectory() as tmp:
+    os.environ["XDG_STATE_HOME"] = tmp
+    trial = runpy.run_path("tools/blackbox-stability")
+    trial["private_state"]()
+    with sqlite3.connect(":memory:") as db:
+        db.execute("CREATE TABLE checks(id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+        for i in range(trial["max_checks"]+1):
+            trial["save"](db, dict(point, at=i*300))
+        assert db.execute("SELECT count(*) FROM checks").fetchone()[0] == trial["max_checks"]
+    path = trial["directory"]/"720h.json"
+    report = json.loads(path.read_text())
+    assert report["hours"] == 720 and report["observations"] == 8641
+    assert path.stat().st_mode & 0o777 == 0o600
+    (trial["directory"]/"checks.sqlite").symlink_to(path)
+    try:
+        trial["private_state"]()
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError("expected private database check")
+print("30-day milestone, bounded retention and private observer state passed")
