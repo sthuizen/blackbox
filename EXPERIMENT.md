@@ -147,3 +147,28 @@ The portable archive test uses a second synthetic fixture and checks interoperab
 - The running shell reserves the name service for injected objects. An early callback name collided with it even though the isolated preview worked. The installed panel was retested after renaming the callback and refreshing the shell. A narrow 545×702 tile exposed clipping that wasn't visible at the default window size. The revised layout was verified at both sizes.
 - The local offscreen test drives the viewer's start/stop, login, incident and settings controls with a mock systemctl and isolated state. Separately, a transient systemd user service picked up an interval change from 1000 ms to 200 ms while running. The live user recorder was left disabled.
 - Reports preserve the time and threshold evidence. Aggregated peaks do not establish causes or identify a process responsible for the event.
+
+## Phase 8 · Process monitoring and stability
+
+Blood 0.0.25, Linux x86-64, nine locked dependencies. Process sampling, ranking, SQLite storage and queries are in Blood. The Omarchy panel reads bounded JSON. An independent Python observer can continue to check systemd even if the recorder exits.
+
+### Short runs
+
+Each row is one 30-second finite release capture from `python3 tools/recorder.py --measure`, on the same laptop in sequence. CPU is recorder time divided by elapsed time, as a percentage of one core. VmHWM is sampled after exec. This excludes the viewer and stability observer.
+
+| Interval | Process history | Samples | Wall seconds | CPU | VmHWM KiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1000 ms | Off | 30 | 30.047 | 0.099% | 8472 |
+| 1000 ms | On | 30 | 30.200 | 0.574% | 8392 |
+| 100 ms | Off | 300 | 30.293 | 0.799% | 8452 |
+| 100 ms | On | 300 | 30.442 | 1.242% | 8416 |
+
+At one second, scanning added 0.475 percentage points of one core. Work scales with the visible process table. The small memory differences do not demonstrate savings. The recorder sleeps between samples, so scan time adds to elapsed time. Plain live text and JSON without recording used 0.038% and 0.040% of one core over 30 samples.
+
+A release build after adding the collector took 25.389 s with existing caches. After a timestamp edit an incremental build took 3.767 s and a repeat took 0.080 s. The executable measured 6,277,592 bytes. The 25 Blood tests passed, with 22 cached on the final incremental run. An intermediate slice of the stat line needed an owned copy before splitting. Lint caught an unused clock capability after timestamp capture moved to the recorder.
+
+A Python SQLite fixture populated 10,080 consecutive synthetic minutes with two five-row snapshots per minute. The database occupied 8,290,304 bytes. Ten consecutive release CLI queries for a 180-minute range took a median 5.14 ms including process startup and output capture. Row size depends on executable names and JSON formatting. This fixture tests query scale only.
+
+### Validation and follow-up
+
+Tests cover hostile stat names, UID filtering, PID reuse, a CPU-bound child, independent peak selection, retention, off-by-default behavior, and the viewer switch and historical RAM list. The installed shell needed a refresh to expose the fourth tab. Both the live recorder and independent user timer were started. The observer's first scheduled check returned RSS, CPU and a successful timeline query. Synthetic time advances verified milestone generation and restart accounting. Real 24-hour, 72-hour and seven-day results are pending. Compare CPU, RSS, archive growth, service changes and gaps with observer coverage before drawing conclusions. Only publish aggregate measurements.
