@@ -226,3 +226,22 @@ Ten sequential release CLI calls per query with warm caches, measured by `python
 | Query five preceding minutes and count journal warnings | 6.60 ms |
 
 Journal volume, permissions and storage affect latency. These are on-demand costs. Blackbox's standalone timer stayed disabled on the Omarchy test machine. The ongoing observer reported 47 checks across 3.59 hours, no failed timeline queries and no automatic restarts. Continuous RSS coverage since the earlier upgrade remained below six hours.
+
+## Phase 13 · Hardware monitoring
+
+Blood 0.0.25 and nine locked dependencies. Incremental release builds took 8.939 s for the first collector, 9.727 s after adding GPU process accounting and 6.755 s after adding AMD thermal flags. The release binary grew from 6,445,528 to 6,552,024 bytes. All 38 Blood tests passed, including 32 cached on the final run. Check and lint passed.
+
+Ten consecutive release invocations per operation from `python3 tools/hardware.py --measure`. Median elapsed time includes process launch and JSON decoding where applicable. CPU time covers child user and system time, excluding the caller, systemd and UI. Tests used temporary state and a short archive.
+
+| Query | Wall time | CPU time |
+| --- | ---: | ---: |
+| Hardware overview | 1.76 ms | 1.63 ms |
+| Hardware sample and SQLite write | 2.68 ms | 2.49 ms |
+| Hardware history | 1.95 ms | 1.78 ms |
+| Per-process GPU activity | 320.33 ms | 19.83 ms |
+
+A 300 ms separation between DRM observations dominates the process query. This scan runs only on request, including while the GPU process view is open. The independent 30-second sampler stores aggregate values and keeps the main recorder session intact. Its timer checks the main service before sampling.
+
+The initial GPU driver lookup rejected a relative sysfs link. Extracting the sanitized basename fixed it. The test laptop lacked standard CPU thermal counters. Checking MP1 and the GPU metrics table version allowed a narrower AMD reader. Tests distinguish thermal bits from power and PROCHOT flags. Simulated counter increases, resets, boot changes, stale samples and repeated minute writes passed. No forced overheating was used. Live VRAM, thermal flags, charge, cycle count and capacity readings matched direct kernel reads.
+
+The running recorder's invocation was unchanged. Over 5.34 hours of the existing observation series there were 68 checks, zero automatic restarts and zero failed timeline queries. The continuous memory trend still had only 4.38 hours on the current invocation. Hardware archive size tracking was added without dropping previous observations. Longer-term results remain pending.

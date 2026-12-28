@@ -106,6 +106,14 @@ ShellRoot {
                     break
                 case 16:
                     if (test.ready(button("crashPage").feedback==="agentOpened")) {
+                        button("hardware").clicked()
+                    }
+                    break
+                case 17:
+                    if (test.ready(button("hardwarePage").live && button("hardwarePage").history.length)) button("gpuClients").clicked()
+                    break
+                case 18:
+                    if (test.ready(button("hardwarePage").showClients && !button("hardwarePage").enabledTracking)) {
                         if (p.clean([{minute:1,cpu:"<img>"}]).length !== 0) console.log("TEST FAILED input")
                         else console.log("TEST PASSED")
                         Qt.quit()

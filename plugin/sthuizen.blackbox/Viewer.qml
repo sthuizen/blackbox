@@ -145,6 +145,7 @@ Item {
         if (!window.visible) return
         status.running = true
         trackingMode("")
+        if (tab === 6) { hardwarePage.refresh(); return }
         if (tab === 5) return
         if (tab === 4) { eventList.running = true; return }
         if (tab === 3 && exploring) { explorer.refresh(false); return }
@@ -372,7 +373,7 @@ Item {
                 RowLayout {
                     spacing: 6
                     Repeater {
-                        model: ["timeline","incidents","settings","processes","alerts","crashes"]
+                        model: ["timeline","incidents","settings","processes","alerts","crashes","hardware"]
                         Chip {
                             required property string modelData
                             required property int index
@@ -396,7 +397,7 @@ Item {
                         }
                     }
                     Item { Layout.fillWidth: true }
-                    Label { text: root.note ? tr.t(root.note) : ""; color: root.note === "error" ? Commons.Color.urgent : root.faint; Layout.maximumWidth: 210 }
+                    Label { text: root.note ? tr.t(root.note) : ""; color: root.note === "error" ? Commons.Color.urgent : root.faint; Layout.maximumWidth: Math.max(0,parent.width-620) }
                 }
                 Rectangle { Layout.fillWidth: true; height: 1; color: root.tile }
                 RowLayout {
@@ -552,6 +553,15 @@ Item {
                         }
                     }
                     Chip { text: tr.t("copy"); enabled: !!root.summary; onClicked: { reportText.selectAll(); reportText.copy(); reportText.deselect(); root.note = "copied" } }
+                }
+                Hardware {
+                    id: hardwarePage
+                    objectName: "hardwarePage"
+                    viewer: root
+                    strings: tr
+                    visible: root.tab === 6
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
                 }
                 Crashes {
                     id: crashPage

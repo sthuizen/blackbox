@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**0.8.0** adds standalone journal investigation and an optional Omarchy agent handoff. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**0.9.0** adds GPU process activity, VRAM history, thermal throttle evidence and battery health. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
@@ -96,6 +96,40 @@ Queries take a window of 1–43200 minutes and an optional offset of 0–43200 m
 | `rx`, `tx`, `rd`, `wr` | Network receive/send and disk read/write in bytes per second |
 
 `--report` examines individual minutes before downsampling. It flags CPU, RAM or GPU at or above the configured threshold, CPU temperatures of at least 90°C, and disk reads or writes of at least 100 MiB/s. It counts all flagged minutes and prints the first 500. These are configurable diagnostics and fixed heuristics, not causal attribution. Incident reports remain aggregate even with process history enabled.
+
+## Hardware monitoring
+
+Open **Hardware → Overview** in the Omarchy viewer for current GPU load, temperatures, video memory, processor cooling and battery health. A card selector appears when multiple DRM devices are found. The history chart combines devices, using the highest observed GPU load, GPU temperature and VRAM percentage independently. Hover over bars for values. Choose 1h, 24h or 7d. Gaps and dashes indicate unavailable measurements.
+
+![Hardware overview using synthetic sensor readings and a thermal marker](docs/hardware.png)
+
+The standalone CLI uses the same Linux interfaces. No root privileges are required.
+
+```sh
+blackbox --hardware
+blackbox --gpu-processes
+blackbox --hardware-sample
+blackbox --hardware-history 1440
+```
+
+The first two commands are read-only. The third stores one sample. For automatic history, run either installer and enable the optional hardware timer alongside the recorder.
+
+```sh
+systemctl --user enable --now blackbox-hardware.timer
+systemctl --user list-timers blackbox-hardware.timer
+# Stop hardware history without stopping the main recorder
+systemctl --user disable --now blackbox-hardware.timer
+```
+
+The timer checks every 30 seconds and samples only while the Blackbox recorder service is active. Outside systemd, schedule `blackbox --hardware-sample` with your preferred scheduler. History starts with the first write. `hardware.sqlite` holds one row per minute, follows the existing history retention setting and is pruned on writes. The stability observer tracks its size. The CPU measurement for the main recorder excludes the separate sampler.
+
+### Interpreting the readings
+
+- **GPU and VRAM.** Up to 16 DRM cards are listed. Device memory is returned in bytes. The UI displays MiB and separates VRAM from the graphics translation table (GTT) pool. On integrated graphics a small VRAM pool may coexist with substantial shared system memory. High VRAM occupancy alone does not establish memory pressure. The collector uses [Linux AMDGPU attributes](https://docs.kernel.org/gpu/amdgpu/thermal.html) where exposed. There is no proprietary NVIDIA or vendor tool fallback.
+- **GPU processes.** Turn on Record process history in Settings to allow this live view. Blackbox samples [DRM fdinfo](https://docs.kernel.org/gpu/drm-usage-stats.html) twice about 300 ms apart for accessible processes with matching user IDs. It checks PID start times and deduplicates descriptors per client and process. Up to 20 processes are ranked by engine activity, then VRAM. Engine time is summed across concurrent engines, so 100% represents one fully occupied engine. Resident VRAM is preferred, falling back to reported VRAM allocation. Shared memory can appear under several PIDs. The scan is bounded to 65,536 descriptors and 1,024 probes. Process names and per-process GPU readings are never written to the hardware archive.
+- **Thermal signals.** The sampler checks increases in CPU package 0 and summed logical CPU core throttle counters when available. Reboots, counter resets and gaps longer than 120 seconds invalidate the affected comparisons. For AMD MP1 13.0.4 with a 120-byte GPU metrics v2.1 table it also decodes the [firmware thermal flags](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/amd/pm/swsmu/inc/pmfw_if/smu13_driver_if_v13_0_4.h) using the [kernel layout](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/amd/include/kgd_pp_interface.h). The returned mask uses 1 for core, 2 for graphics and 4 for SoC. Electrical limits and PROCHOT bits are excluded. A new positive observation creates a local incident under Alerts. Top markers show affected time buckets. Short events between samples can be missed. [Processor cooling state](https://docs.kernel.org/driver-api/thermal/sysfs-api.html) is shown separately. A hot sensor or cooling request alone cannot confirm throttling.
+- **Battery.** The first BAT device supplies [Linux power supply fields](https://docs.kernel.org/power/power_supply_class.html). Health is full capacity divided by design capacity using a matched pair in µWh or µAh. The estimate can exceed 100% due to calibration. Charge is the current state of charge. Power is measured directly or estimated from current and voltage. Remaining minutes are a rough estimate during discharge using the current rate. Firmware may omit cycle count, capacity or power.
+- **JSON.** A numeric -1 means unavailable. `engine_bp`, `vram_bp` and `health_bp` use hundredths of one percent. `--hardware-history [MINUTES]` accepts 1–43200 minutes and defaults to 1440. Each row contains the UTC bucket start, peak GPU load, VRAM percentage, CPU and GPU temperatures, processor cooling state and throttle evidence. Battery readings use the last sample per minute, then lowest available charge and highest reported health per bucket. A throttle value of 1 means detected, 0 means no positive signal in available observations and -1 means no usable evidence.
 
 ## Crash and OOM investigation
 
@@ -263,7 +297,7 @@ The writer requests a data flush about every 30 seconds, on rotation and on the 
 
 The additional `history.sqlite` archive keeps one peak row per UTC minute for seven days by default. It is outside the 16 MiB raw log limit. The recorder saves the first reading in each minute, updates about every ten seconds and finalizes at the next minute boundary or finite capture end. An abrupt stop can lose the latest peak update. The archive starts with new samples after upgrading. Existing raw files remain readable. Archive errors go to the service journal and raw recording can continue.
 
-To remove all collected history, stop the recorder and stability timer and close the viewer first. In the Blackbox state directory remove the two JSONL files and the `stability/` directory, `processes.sqlite` and `history.sqlite` together with any associated `-wal` and `-shm` files. Keep `settings.json` to preserve preferences.
+To remove all collected history, stop the recorder, hardware timer and stability timer and close the viewer first. In the Blackbox state directory remove the two JSONL files and the `stability/` directory, `processes.sqlite`, `hardware.sqlite` and `history.sqlite` together with any associated `-wal` and `-shm` files. Keep `settings.json` to preserve preferences.
 
 ## Terminal dashboard
 
@@ -322,6 +356,7 @@ python3 tools/dashboard.py
 python3 tools/archive.py
 python3 tools/alerts.py
 python3 tools/crashes.py
+python3 tools/hardware.py
 python3 tools/plugin.py
 # On Omarchy with Quickshell
 tools/test-plugin.sh

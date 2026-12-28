@@ -12,7 +12,7 @@ Weeks are planning estimates from the start of phase 9. The 30-day trial is a re
 | 11 | Shipped | Historical CPU and RSS graphs and side-by-side executable comparisons from saved peak lists |
 | 12A | Shipped | Structured systemd crash and OOM events, shutdown marker checks, pre-event history and optional standalone alerts |
 | 12B | Shipped | Native watcher detection, manual routing and consent-based evidence handoff to Omarchy’s agent picker |
-| 13 | Week 3 | GPU processes, VRAM, thermal throttling and battery health |
+| 13 | Shipped | Live DRM processes, hardware history, thermal throttle detection and battery health on supported Linux hardware |
 | 14 | Week 3 | Per-process disk and network activity with explicit permission requirements |
 | 15 | Week 4 | Boot, startup and systemd service analysis |
 | 16 | Week 4 | Anomaly detection using local historical baselines |
