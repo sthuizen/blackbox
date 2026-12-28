@@ -1,0 +1,169 @@
+namespace blackbox
+
+@derive(sql.Row, std.Json, Copy)
+priv struct CaptureMark { stamp: i64, manual: i64 }
+
+@derive(sql.Row, std.Json)
+priv struct SecondSample {
+    second: i64, cpu: i64, ram: i64, rx: i64, tx: i64, rd: i64, wr: i64,
+    gpu: i64, temp: i64, power: i64,
+}
+
+priv fn second_sample(p: Peak, second: i64) -> SecondSample {
+    SecondSample { second, cpu: p.cpu, ram: p.ram, rx: p.rx, tx: p.tx, rd: p.rd, wr: p.wr,
+        gpu: p.gpu, temp: p.temp, power: p.power }
+}
+
+priv fn capture_marks(dir: str, now: i64) -> Vec<CaptureMark> needs { std.sys.Fs, std.sys.Clock } fails { sql.Error } {
+    if !(std.sys.Fs.exists("$dir/captures.sqlite") ?? false) { return [] }
+    let cutoff = now-preferences(dir).days.to_i64()*86400
+    provide { sql.sqlite.Open("$dir/captures.sqlite", .{}) } {
+        sql.query_as<CaptureMark>("SELECT stamp,manual FROM marks WHERE stamp BETWEEN ? AND ? ORDER BY stamp DESC LIMIT 128",[sql.int(cutoff+1),sql.int(now)])?
+    }
+}
+
+priv fn capture_samples(dir: str, focus: i64) -> Vec<SecondSample> needs { std.sys.Fs, std.sys.Clock } fails { sql.Error } {
+    provide { sql.sqlite.Open("$dir/captures.sqlite", .{}) } {
+        sql.query_as<SecondSample>("SELECT * FROM samples WHERE second BETWEEN ? AND ? ORDER BY second LIMIT 121",[sql.int(focus-60),sql.int(focus+60)])?
+    }
+}
+
+priv fn capture_schema() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("CREATE TABLE IF NOT EXISTS marks(stamp INTEGER PRIMARY KEY,manual INTEGER); CREATE TABLE IF NOT EXISTS samples(second INTEGER PRIMARY KEY,cpu INTEGER,ram INTEGER,rx INTEGER,tx INTEGER,rd INTEGER,wr INTEGER,gpu INTEGER,temp INTEGER,power INTEGER)")?
+}
+
+// Seconds have a single primary key even where incident windows overlap.
+priv fn capture_prune(cutoff: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec("DELETE FROM marks WHERE stamp <= ? OR stamp < (SELECT stamp FROM marks ORDER BY stamp DESC LIMIT 1 OFFSET 127)",[sql.int(cutoff)])?
+    let _ = sql.exec("DELETE FROM samples WHERE second <= ? OR NOT EXISTS (SELECT 1 FROM marks WHERE stamp BETWEEN samples.second-60 AND samples.second+60)",[sql.int(cutoff)])?
+}
+
+priv fn in_capture(at: i64, marks: Vec<CaptureMark>) -> bool {
+    for m in marks {
+        if at >= m.stamp-60 && at <= m.stamp+60 { return true }
+    }
+    false
+}
+
+priv fn request_capture(dir: str, stamp: i64) needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
+    provide { sql.sqlite.Open("$dir/captures.sqlite", .{}) } {
+        capture_schema()?
+        let _ = sql.exec("INSERT OR IGNORE INTO marks VALUES(?,1)",[sql.int(stamp)])?
+    }
+}
+
+priv fn capture_flush(dir: str, ring: Vec<SecondSample>, now: i64, prune: bool) needs { std.sys.Fs, std.sys.Clock } fails { sql.Error } {
+    let marks = provide { sql.sqlite.Open("$dir/captures.sqlite", .{}) } {
+        if prune { capture_schema()? }
+        sql.query_as<CaptureMark>("SELECT stamp,manual FROM marks WHERE stamp BETWEEN ? AND ? ORDER BY stamp DESC LIMIT 66",[sql.int(now-65),sql.int(now)])?
+    }
+    for incident in incidents(dir,(now-65)*1000)? {
+        let second = incident.stamp/1000
+        if second >= now-65 && second <= now { marks.push(CaptureMark { stamp: second, manual: 0 }) }
+    }
+    if marks.is_empty() && !prune { return }
+    let cutoff = now-preferences(dir).days.to_i64()*86400
+    provide { sql.sqlite.Open("$dir/captures.sqlite", .{}) } {
+        if !marks.is_empty() {
+            let values: Vec<str> = []
+            for r in ring {
+                if in_capture(r.second,marks) {
+                    values.push("(${r.second},${r.cpu},${r.ram},${r.rx},${r.tx},${r.rd},${r.wr},${r.gpu},${r.temp},${r.power})")
+                }
+            }
+            if !values.is_empty() {
+                // Only typed integer fields enter this bounded multi-row statement.
+                sql.exec_script("INSERT OR IGNORE INTO samples VALUES ${std.text.join(values,",")}")?
+                for m in marks {
+                    if m.manual == 1 { continue }
+                    let _ = sql.exec("INSERT INTO marks VALUES(?,?) ON CONFLICT(stamp) DO UPDATE SET manual=0 WHERE excluded.manual=0 AND marks.manual=1",[sql.int(m.stamp),sql.int(m.manual)])?
+                }
+            }
+        }
+        if prune { capture_prune(cutoff)? }
+    }
+}
+
+priv fn capture_loop(dir: str, count: u64) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    ensure_private(dir)?
+    std.sys.Fs.close_quiet(private_file("$dir/captures.sqlite")?)
+    let lock = private_file("$dir/capture.lock")?
+    defer std.sys.Fs.close_quiet(move lock)
+    std.sys.Fs.lock(lock,.ExclusiveNonBlocking) catch {
+        std.sys.IoError { kind: .WouldBlock, .. } => { return 3 }
+        _ => ?
+    }
+    let sensors_now = sensors()
+    let ring: Vec<SecondSample> = []
+    let prev = sample()
+    let next = prev.tick+1000000000
+    let n: u64 = 0
+    let warned = false
+    let previous: i64 = 0
+    loop {
+        let tick = std.sys.Clock.now()
+        if next > tick { std.time.sleep(std.time.millis(((next-tick+999999)/1000000).to_i64())) }
+        let cur = sample()
+        let now = std.sys.Clock.wall().ns/1000000000
+        next += 1000000000
+        if next <= cur.tick { next = cur.tick+1000000000 }
+        if now < previous { ring = [] }
+        if cur.cpu.first > 0 && prev.cpu.first > 0 && cur.ram.second > 0 && cur.tick > prev.tick && cur.tick-prev.tick <= 2000000000 {
+            let peak = Peak { minute: now/60 }
+            let _ = observe(mut peak,reading(prev,cur),sensors_now)
+            if ring.len() >= 130 { ring = ring.slice(1,ring.len()) }
+            ring.push(second_sample(peak,now))
+        }
+        previous = now
+        prev = move cur
+        n += 1
+        if n == 1 || n%3 == 0 || n == count {
+            let ok = (try capture_flush(dir,ring,now,n==1 || n%60==0 || n==count)).is_ok()
+            if !ok && !warned { std.sys.Stdio.eprintln("Cannot update Blackbox incident captures") }
+            warned = !ok
+        }
+        if n == count { return 0 }
+    }
+}
+
+priv fn capture_cli(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let dir = state_dir()
+    let now = std.sys.Clock.wall().ns/1000000000
+    if dir.is_empty() { return 1 }
+    if args[0] == "--capture-record" {
+        let count = number(args,1)
+        if args.len()>2 || (args.len()==2 && count==0) { return 2 }
+        return capture_loop(dir,count)?
+    }
+    if args[0] == "--capture-now" {
+        if args.len()!=1 { return 2 }
+        if !std.sys.Fs.exists("$dir/capture.lock")? { return 1 }
+        let lock = private_file("$dir/capture.lock")?
+        defer std.sys.Fs.close_quiet(move lock)
+        std.sys.Fs.lock(lock,.ExclusiveNonBlocking) catch {
+            std.sys.IoError { kind: .WouldBlock, .. } => {
+                if !(try request_capture(dir,now)).is_ok() { return 1 }
+                std.sys.Stdio.write_out("$now\n")?
+                return 0
+            }
+            _ => ?
+        }
+        std.sys.Stdio.eprintln("Capture service is not running")
+        return 1
+    }
+    if (args[0]=="--captures" && args.len()!=1) || (args[0]=="--capture" && (args.len()!=2 || number(args,1)==0)) { return 2 }
+    let .Ok(marks) = try capture_marks(dir,now) else { return 1 }
+    if args[0] == "--captures" {
+        std.sys.Stdio.write_out("${std.json.encode(marks)}\n")?
+        return 0
+    }
+    for mark in marks {
+        if mark.stamp.to_u64() == number(args,1) {
+            let .Ok(rows) = try capture_samples(dir,mark.stamp) else { return 1 }
+            std.sys.Stdio.write_out("{\"focus\":${mark.stamp},\"manual\":${mark.manual},\"last\":${std.num.min(now,mark.stamp+60)},\"samples\":${std.json.encode(rows)}}\n")?
+            return 0
+        }
+    }
+    std.sys.Stdio.eprintln("No retained capture for that second")
+    1
+}

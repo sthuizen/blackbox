@@ -1,0 +1,14 @@
+namespace blackbox
+
+test "second capture includes both boundaries and keeps gaps between incidents" {
+    let marks: Vec<CaptureMark> = [CaptureMark { stamp: 100, manual: 0 }, CaptureMark { stamp: 250, manual: 1 }]
+    assert !in_capture(39,marks) && in_capture(40,marks) && in_capture(160,marks)
+    assert !in_capture(161,marks) && !in_capture(189,marks) && in_capture(190,marks)
+    assert in_capture(310,marks) && !in_capture(311,marks)
+    assert !in_capture(100,[])
+}
+
+test "one-second readings keep missing values separate from idle sensors" {
+    let s = second_sample(Peak { minute: 10, cpu: 0, ram: 32, tx: 100, temp: 42 },607)
+    assert s.second == 607 && s.cpu == 0 && s.gpu == -1 && s.tx == 100 && s.temp == 42
+}
