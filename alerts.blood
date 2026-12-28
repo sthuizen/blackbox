@@ -8,7 +8,7 @@ priv fn valid_alerts(a: Alerts) -> bool {
 }
 
 priv fn alert_settings(dir: str) -> Alerts needs { std.sys.Fs } {
-    let raw = std.sys.Fs.read_text("$dir/alerts.json") ?? ""
+    let raw = local_text("$dir/alerts.json")
     let a = std.json.decode<Alerts>(raw) ?? Alerts {}
     if valid_alerts(a) { return a }
     Alerts {}
@@ -68,7 +68,7 @@ priv fn desktop_notice(title: str, message: str) -> bool needs { std.sys.Process
 }
 
 priv fn log_incident(dir: str, stamp: i64, message: str) needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
-    provide { sql.sqlite.Open("$dir/history.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"history.sqlite")?, .{}) } {
         schema()?
         let _ = sql.exec("INSERT OR REPLACE INTO incidents VALUES(?,?)", [sql.int(stamp),sql.text(message)])?
         sql.exec_script("DELETE FROM incidents WHERE stamp < (SELECT stamp FROM incidents ORDER BY stamp DESC LIMIT 1 OFFSET 2047)")?
@@ -80,7 +80,7 @@ priv struct Incident { stamp: i64, message: str }
 
 priv fn incidents(dir: str, start: i64) -> Vec<Incident> needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
     if !(std.sys.Fs.exists("$dir/history.sqlite") ?? false) { return [] }
-    provide { sql.sqlite.Open("$dir/history.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"history.sqlite")?, .{}) } {
         // Pre-0.6 archives have no incident table. A read must not migrate them.
         let tables = sql.query_as<Incident>("SELECT 0 AS stamp,name AS message FROM sqlite_master WHERE name='incidents' AND type='table'", [])?
         if tables.is_empty() { return [] }

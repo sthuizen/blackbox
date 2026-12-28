@@ -17,7 +17,7 @@ priv struct ExportData {
 priv fn load_export(dir: str, first: i64, last: i64, apps: bool) -> ExportData needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
     let step = (last-first+1440)/1440
     let data = ExportData { first, last, step, rows: [] }
-    provide { sql.sqlite.Open("$dir/history.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"history.sqlite")?, .{}) } {
         data.rows = sql.query_as<Peak>("SELECT ((minute-?)/?)*?+? AS minute,max(cpu) AS cpu,max(ram) AS ram,max(rx) AS rx,max(tx) AS tx,max(rd) AS rd,max(wr) AS wr,max(gpu) AS gpu,max(temp) AS temp,max(power) AS power FROM peaks WHERE minute BETWEEN ? AND ? GROUP BY (minute-?)/? ORDER BY 1", [sql.int(first),sql.int(step),sql.int(step),sql.int(first),sql.int(first),sql.int(last),sql.int(first),sql.int(step)])?
         let tables = sql.query_as<Incident>("SELECT 0 AS stamp,name AS message FROM sqlite_master WHERE name='incidents' AND type='table'", [])?
         if !tables.is_empty() {
@@ -26,7 +26,7 @@ priv fn load_export(dir: str, first: i64, last: i64, apps: bool) -> ExportData n
         }
     }
     if apps && step == 1 && (std.sys.Fs.exists("$dir/processes.sqlite") ?? false) {
-        provide { sql.sqlite.Open("$dir/processes.sqlite", .{}) } {
+        provide { sql.sqlite.Open(database_path(dir,"processes.sqlite")?, .{}) } {
             let records = sql.query_as<LeaderSlot>("SELECT slot,data FROM leaders WHERE slot BETWEEN ? AND ? AND length(data)<=2048", [sql.int(first*2),sql.int(last*2+1)])?
             for record in records {
                 let tasks = std.json.decode<Vec<TaskRow>>(record.data) ?? []

@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**0.15.0** adds one-second capture and replay around sustained incidents and manual triggers. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**0.16.0** tightens local file checks and adds stress and recovery tests. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
@@ -502,6 +502,8 @@ python3 tools/anomalies.py
 python3 tools/replay.py
 python3 tools/exports.py
 python3 tools/captures.py
+python3 tools/recovery.py
+python3 tools/stress.py  # add --extended for eight readers over 30 seconds
 python3 tools/explorer.py
 python3 tools/stability.py
 python3 tools/dashboard.py
@@ -515,6 +517,12 @@ tools/test-plugin.sh
 ```
 
 Python 3.11+ is used for development checks and the optional stability experiment. The monitor uses Blood’s standard library and first-party TUI stack. The lockfile pins nine packages, including Blood’s SQL and SQLite implementations. The graphical plugin uses Qt Quick and Quickshell. The offscreen GUI test uses QtTest, a mock service manager and temporary state. Terminal handling uses environment and native-call permissions. See [contributing](CONTRIBUTING.md).
+
+### Private state and archive recovery
+
+Keep the Blackbox state directory private (mode 0700). Blackbox checks the directory, SQLite database and journal, WAL and shared-memory paths before opening an archive. Linked or nonregular database files are rejected. Preference and consent reads accept only single-link regular files up to 4 KiB. An unreadable process-monitor flag leaves process monitoring off. These checks assume a trusted user account and parent directories. They cannot prevent another program running as you from changing paths between a check and SQLite opening them.
+
+If the recorder reports an unavailable archive, raw recording can continue while historical queries fail. Check free space and directory permissions first. For suspected corruption, close the viewer and stop all Blackbox writers and timers before making a private copy of the entire state directory, including SQLite companion files. Preserve that copy. Restore a consistent known-good backup with its matching companion files in a separate directory and verify it before resuming recording. Blackbox does not automatically replace damaged history.
 
 ## Roadmap
 

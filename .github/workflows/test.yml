@@ -41,5 +41,7 @@ jobs:
           python3 tools/replay.py
           python3 tools/exports.py
           python3 tools/captures.py
+          python3 tools/recovery.py
+          python3 tools/stress.py
           python3 tools/plugin.py
           timeout 30 python3 tools/dashboard.py

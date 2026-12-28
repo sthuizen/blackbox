@@ -74,7 +74,7 @@ priv fn prior_boot() -> Option<CrashEvent> needs { std.sys.Process } {
 }
 
 priv fn integration(dir: str) -> str needs { std.sys.Fs } {
-    let mode = std.sys.Fs.read_text("$dir/integration") ?? ""
+    let mode = local_text("$dir/integration")
     if mode == "standalone" || mode == "omarchy" || mode == "off" { return move mode }
     "auto"
 }
@@ -92,7 +92,7 @@ priv fn resolved_mode(mode: str, active: bool) -> str needs { std.sys.Fs } {
 
 priv fn pid_peaks(dir: str, first: i64, last: i64, pid: u64) -> AppHistory needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
     let app = AppHistory { name: "" }
-    provide { sql.sqlite.Open("$dir/processes.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"processes.sqlite")?, .{}) } {
         let frames = sql.query_as<LeaderSlot>("SELECT slot,data FROM leaders WHERE slot BETWEEN ? AND ? AND length(data)<=2048 ORDER BY slot", [sql.int(first*2),sql.int(last*2+1)])?
         for frame in frames {
             let rows = std.json.decode<Vec<TaskRow>>(frame.data) ?? []
@@ -165,7 +165,7 @@ priv fn crash_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
         if args.len() != 1 { return 2 }
         ensure_private(dir)?
         let path = "$dir/crash-check"
-        let previous = std.num.parse_u64(std.sys.Fs.read_text(path) ?? "") ?? 0
+        let previous = std.num.parse_u64(local_text(path)) ?? 0
         if route == "standalone" && !active && previous > 0 && now > previous && now - previous <= 180 {
             let .Some(found) = events(previous, now, false) else { return 1 }
             let count: u64 = 0

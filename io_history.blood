@@ -3,7 +3,7 @@ namespace blackbox
 priv fn save_io(dir: str, disk: Option<IoFrame>, tcp: Option<IoFrame>, minute: i64) needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
     if disk.is_none() && tcp.is_none() && !(std.sys.Fs.exists("$dir/io.sqlite") ?? false) { return }
     let days = std.num.min(preferences(dir).days,7).to_i64()
-    provide { sql.sqlite.Open("$dir/io.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"io.sqlite")?, .{}) } {
         sql.exec_script("CREATE TABLE IF NOT EXISTS leaders(slot INTEGER PRIMARY KEY,score INTEGER,stamp INTEGER,data TEXT)")?
         let _ = sql.exec("DELETE FROM leaders WHERE slot < ?",[sql.int((minute-days*1440+1)*2)])?
         if disk is .Some(d) { put_tasks(minute*2,d.total_bps.to_i64(),d.stamp,std.json.encode(d))? }
@@ -22,7 +22,7 @@ priv fn io_history(dir: str, first: i64, last: i64) -> str needs { std.sys.Clock
     let disk: Option<IoFrame> = .None
     let tcp: Option<IoFrame> = .None
     if std.sys.Fs.exists("$dir/io.sqlite") ?? false {
-        provide { sql.sqlite.Open("$dir/io.sqlite", .{}) } {
+        provide { sql.sqlite.Open(database_path(dir,"io.sqlite")?, .{}) } {
             disk = io_peak(first,last,0)?
             tcp = io_peak(first,last,1)?
         }

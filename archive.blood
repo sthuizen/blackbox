@@ -8,7 +8,7 @@ priv fn allowed(p: Preferences) -> bool {
 }
 
 priv fn preferences(dir: str) -> Preferences needs { std.sys.Fs } {
-    let raw = std.sys.Fs.read_text("$dir/settings.json") ?? ""
+    let raw = local_text("$dir/settings.json")
     let p = std.json.decode<Preferences>(raw) ?? Preferences {}
     if allowed(p) { p } else { Preferences {} }
 }
@@ -106,14 +106,14 @@ priv fn now_minute() -> i64 needs { std.sys.Clock } {
 }
 
 priv fn archive(dir: str, p: Peak, days: u64) needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
-    provide { sql.sqlite.Open("$dir/history.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"history.sqlite")?, .{}) } {
         schema()?
         persist(p, days)?
     }
 }
 
 priv fn timeline(dir: str, start: i64, end: i64, step: i64) -> Vec<Peak> needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
-    provide { sql.sqlite.Open("$dir/history.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"history.sqlite")?, .{}) } {
         sql.query_as<Peak>("SELECT (minute / ?) * ? AS minute,max(cpu) AS cpu,max(ram) AS ram,max(rx) AS rx,max(tx) AS tx,max(rd) AS rd,max(wr) AS wr,max(gpu) AS gpu,max(temp) AS temp,max(power) AS power FROM peaks WHERE minute BETWEEN ? AND ? GROUP BY (minute / ?) ORDER BY minute", [sql.int(step),sql.int(step),sql.int(start),sql.int(end),sql.int(step)])?
     }
 }

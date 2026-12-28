@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as tmp:
         replay(*args, code=2)
     replay(m, code=1)
     assert not root.exists()
-    root.mkdir()
+    root.mkdir(mode=0o700)
     with sqlite3.connect(root/"history.sqlite") as c:
         c.execute("CREATE TABLE peaks(minute INTEGER PRIMARY KEY,cpu,ram,rx,tx,rd,wr,gpu,temp,power)")
         c.executemany("INSERT INTO peaks VALUES(?,?,?,?,?,?,?,?,?,?)",

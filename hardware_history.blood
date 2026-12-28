@@ -54,7 +54,7 @@ priv fn save_hardware(dir: str, h: Hardware) -> i64 needs { std.sys.Clock, std.s
     let cur = Baseline { boot: boot.to_i64(), stamp, package_count: h.thermal.package_count,
         core_count: h.thermal.core_count, cores: h.thermal.cores }
     let days = preferences(dir).days.to_i64()
-    provide { sql.sqlite.Open("$dir/hardware.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"hardware.sqlite")?, .{}) } {
         store_hardware(mut p, cur, days)?
     }
 }
@@ -63,7 +63,7 @@ priv fn hardware_history(dir: str, minutes: i64) -> Vec<HardwarePeak> needs { st
     if !(std.sys.Fs.exists("$dir/hardware.sqlite") ?? false) { return [] }
     let end = now_minute()
     let step = (minutes+239)/240
-    provide { sql.sqlite.Open("$dir/hardware.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"hardware.sqlite")?, .{}) } {
         sql.query_as<HardwarePeak>("SELECT (minute / ?) * ? AS minute,max(gpu) AS gpu,max(vram_bp) AS vram_bp,max(gpu_c) AS gpu_c,max(cpu_c) AS cpu_c,max(cooling) AS cooling,max(throttled) AS throttled,coalesce(min(nullif(charge,-1)),-1) AS charge,max(health_bp) AS health_bp FROM hw WHERE minute BETWEEN ? AND ? GROUP BY (minute / ?) ORDER BY minute",
             [sql.int(step),sql.int(step),sql.int(end-minutes+1),sql.int(end),sql.int(step)])?
     }

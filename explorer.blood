@@ -56,7 +56,7 @@ priv fn collect_apps(mut apps: Map<str, AppHistory>, frame: LeaderSlot, first: i
 
 priv fn app_query(dir: str, first: i64, last: i64, step: i64, pinned: str, other: str) -> Vec<AppHistory> needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
     let apps: Map<str, AppHistory> = Map.new()
-    provide { sql.sqlite.Open("$dir/processes.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"processes.sqlite")?, .{}) } {
         let cursor = first * 2
         while cursor <= last * 2 + 1 {
             let end = std.num.min(cursor + 511, last * 2 + 1)

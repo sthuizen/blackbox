@@ -46,7 +46,7 @@ priv fn replay_query(dir: str, start: i64, end: i64, metric: str, radius: i64, n
     let rows = timeline(dir,std.num.max(1,start-radius),std.num.min(now,end+radius),1)?
     let focus = replay_focus(rows,start,end,metric)
     let result = replay_frames(rows,focus,radius,now)
-    provide { sql.sqlite.Open("$dir/history.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"history.sqlite")?, .{}) } {
         let tables = sql.query_as<Incident>("SELECT 0 AS stamp,name AS message FROM sqlite_master WHERE name='incidents' AND type='table'", [])?
         if !tables.is_empty() {
             let markers = sql.query_as<Incident>("SELECT DISTINCT stamp/60000 AS stamp,'' AS message FROM incidents WHERE stamp >= ? AND stamp < ? ORDER BY stamp LIMIT 241",[sql.int(result.first*60000),sql.int((result.last+1)*60000)])?

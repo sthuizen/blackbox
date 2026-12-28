@@ -1,0 +1,30 @@
+namespace blackbox
+
+// Preferences and consent flags are small files. Never wait for a stream,
+// follow a link or treat a partial / oversized value as a valid preference.
+priv fn local_text(path: str) -> str needs { std.sys.Fs } {
+    let .Ok(fd) = try std.sys.Fs.open(path,.ReadNonBlockNoFollow) else { return "" }
+    defer std.sys.Fs.close_quiet(move fd)
+    let .Ok(st) = try std.sys.Fs.stat_fd(fd) else { return "" }
+    if st.kind != .File || st.nlink != 1 || st.len == 0 || st.len > 4096 { return "" }
+    let buf = std.bytes.Bytes.new()
+    let n = std.sys.Fs.read_at(fd,0,st.len,mut buf) ?? 0
+    if n != st.len { return "" }
+    buf.to_str() ?? ""
+}
+
+// SQLite takes a path, not an already verified descriptor. Require a private
+// state directory and check the database and its companion files before open.
+priv fn database_path(dir: str, name: str) -> str needs { std.sys.Fs } fails { sql.Error } {
+    let .Ok(parent) = try std.sys.Fs.lstat(dir) else { fail sql.Error.Connection }
+    if parent.kind != .Dir || (parent.mode & 63) != 0 { fail sql.Error.Connection }
+    let path = "$dir/$name"
+    for suffix in ["","-wal","-shm","-journal"] {
+        let st = std.sys.Fs.lstat("$path$suffix") catch {
+            std.sys.IoError { kind: .NotFound, .. } => { continue }
+            _ => { fail sql.Error.Connection }
+        }
+        if st.kind != .File || st.nlink != 1 { fail sql.Error.Connection }
+    }
+    move path
+}

@@ -353,3 +353,30 @@ Blood lint identified an 80-byte record marked Copy. Removing the derive kept th
 A live manual trigger retained 121 distinct seconds covering both boundaries. The installed viewer replayed the window at 4× and held its focus minute. A temporary low-threshold recorder generated sustained RAM activity with desktop alerts off. Integration tests checked overlap, single-writer protection, restart, retention, private permissions and SQLite integrity. Published screenshots use synthetic data.
 
 At 10.59 hours, 134 observations showed zero automatic recorder restarts and zero failed timeline queries. All three two-hour RSS medians were 9,308 KiB. Deployment left the recorder invocation unchanged. Longer-term tracking continues.
+
+## Phase 21 · Private state, stress and recovery
+
+Phase 20 was cancelled. This run measures Blackbox in Blood 0.0.25 on one Linux host. The 0.16.0 incremental release build took 9.775 seconds and produced 6,789,592 bytes, 4,096 fewer than 0.15.0. All 53 Blood tests passed (49 cached). Check and lint passed. Blood supplied nonblocking no-follow reads, descriptor metadata and bounded positional reads. SQLite still needs a pathname, so the database checks cannot guarantee an atomic open. The Python harness handles Linux signals, resource limits and concurrent CLI launches outside the monitor.
+
+The defensive review covered private state, process consent, export defaults, the viewer confirmation before sharing crash evidence and systemd user units. All six services set a private umask and disable privilege gains. Unit verification and offscreen viewer tests passed locally. This review does not establish isolation from other software running under the same account.
+
+### Concurrent history queries
+
+With 43,200 synthetic minutes, eight readers ran for 30 seconds alongside a 100 ms recorder. All 300 expected new raw samples and 5,016 queries completed. The archive passed SQLite integrity checking. Times include process launch and output collection. Each client paused 35 ms between requests. These are short local measurements, not latency guarantees.
+
+| Command | Calls | Median ms | p95 ms |
+| --- | ---: | ---: | ---: |
+| Timeline | 1,254 | 5.63 | 7.10 |
+| Replay | 1,254 | 7.20 | 8.42 |
+| Anomalies | 1,254 | 8.92 | 9.91 |
+| JSON export | 1,254 | 26.63 | 28.39 |
+
+### Failure and recovery
+
+Three local runs of `python3 tools/recovery.py` passed in temporary state. Each killed a disposable recorder five times, tested lock exclusion, appended an incomplete final line and checked recovery on the next launch. A damaged archive stayed intact while raw logging continued. A manual restore recovered timeline access. A child-only file size limit tested failed writes and partial export cleanup without filling the host disk. Keeping a SQLite reader open ensured the write limit reached the export. Physical power loss and actual filesystem exhaustion remain untested.
+
+CI runs the recovery checks and a five-second stress test. Run `python3 tools/stress.py --extended` to repeat the longer workload.
+
+### Stability follow-up
+
+At 11.01 elapsed hours the existing series had 140 observations, one invocation change, zero systemd restarts and zero failed timeline queries. Three two-hour RSS medians were all 9,308 KiB. These observations span earlier builds. The live recorder stayed running during the tests. The previous 2,304-check limit covered only eight days at five-minute intervals. The new 10,000-check limit covers the planned 720-hour checkpoint. Simulated timestamps tested milestone generation and pruning. The real 30-day assessment remains open and requires reviewing gaps and invocation changes.

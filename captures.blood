@@ -17,13 +17,13 @@ priv fn second_sample(p: Peak, second: i64) -> SecondSample {
 priv fn capture_marks(dir: str, now: i64) -> Vec<CaptureMark> needs { std.sys.Fs, std.sys.Clock } fails { sql.Error } {
     if !(std.sys.Fs.exists("$dir/captures.sqlite") ?? false) { return [] }
     let cutoff = now-preferences(dir).days.to_i64()*86400
-    provide { sql.sqlite.Open("$dir/captures.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"captures.sqlite")?, .{}) } {
         sql.query_as<CaptureMark>("SELECT stamp,manual FROM marks WHERE stamp BETWEEN ? AND ? ORDER BY stamp DESC LIMIT 128",[sql.int(cutoff+1),sql.int(now)])?
     }
 }
 
 priv fn capture_samples(dir: str, focus: i64) -> Vec<SecondSample> needs { std.sys.Fs, std.sys.Clock } fails { sql.Error } {
-    provide { sql.sqlite.Open("$dir/captures.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"captures.sqlite")?, .{}) } {
         sql.query_as<SecondSample>("SELECT * FROM samples WHERE second BETWEEN ? AND ? ORDER BY second LIMIT 121",[sql.int(focus-60),sql.int(focus+60)])?
     }
 }
@@ -46,14 +46,14 @@ priv fn in_capture(at: i64, marks: Vec<CaptureMark>) -> bool {
 }
 
 priv fn request_capture(dir: str, stamp: i64) needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
-    provide { sql.sqlite.Open("$dir/captures.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"captures.sqlite")?, .{}) } {
         capture_schema()?
         let _ = sql.exec("INSERT OR IGNORE INTO marks VALUES(?,1)",[sql.int(stamp)])?
     }
 }
 
 priv fn capture_flush(dir: str, ring: Vec<SecondSample>, now: i64, prune: bool) needs { std.sys.Fs, std.sys.Clock } fails { sql.Error } {
-    let marks = provide { sql.sqlite.Open("$dir/captures.sqlite", .{}) } {
+    let marks = provide { sql.sqlite.Open(database_path(dir,"captures.sqlite")?, .{}) } {
         if prune { capture_schema()? }
         sql.query_as<CaptureMark>("SELECT stamp,manual FROM marks WHERE stamp BETWEEN ? AND ? ORDER BY stamp DESC LIMIT 66",[sql.int(now-65),sql.int(now)])?
     }
@@ -63,7 +63,7 @@ priv fn capture_flush(dir: str, ring: Vec<SecondSample>, now: i64, prune: bool) 
     }
     if marks.is_empty() && !prune { return }
     let cutoff = now-preferences(dir).days.to_i64()*86400
-    provide { sql.sqlite.Open("$dir/captures.sqlite", .{}) } {
+    provide { sql.sqlite.Open(database_path(dir,"captures.sqlite")?, .{}) } {
         if !marks.is_empty() {
             let values: Vec<str> = []
             for r in ring {

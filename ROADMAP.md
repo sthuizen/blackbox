@@ -20,7 +20,7 @@ Weeks are planning estimates from the start of phase 9. The 30-day trial is a re
 | 18 | Shipped | Redactable HTML, CSV and JSON exports, field previews and private local saves |
 | 19 | Shipped | One-second incident and manual capture, 60 seconds of context on either side, synchronized replay and bounded retention |
 | 20 | Cancelled | Cross-language collector comparison removed from scope |
-| 21 | In progress | Defensive review, stress and recovery tests. Live 30-day assessment pending. |
+| 21 | Tests shipped | Defensive review, stress and recovery tests. Live 30-day assessment pending. |
 | 22 | Week 8 | Target v1.0, Arch packaging, AUR, automated releases and Omarchy proposal |
 | 23 | Weeks 9–10 | Standalone Linux graphical interface |
 | 24 | Weeks 11–12 | Optional AI troubleshooting, agent skill, local models and cloud adapters |

@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert run()["recorded"] == 0 and not root.exists()
     for args in [(0,), (1441,), (60, -1), (60, 43141), (60, 0, 0)]:
         run(*args, code=2)
-    root.mkdir()
+    root.mkdir(mode=0o700)
     db = root / "history.sqlite"
     with sqlite3.connect(db) as c:
         c.execute("CREATE TABLE peaks(minute INTEGER PRIMARY KEY,cpu,ram,rx,tx,rd,wr,gpu,temp,power)")
