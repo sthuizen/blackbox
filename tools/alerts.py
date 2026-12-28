@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import tempfile
+import time
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -39,6 +40,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not json.loads(run("--alerts","off"))["desktop"]
     run("--record","--count","13")
     assert not inbox.exists() and run("--incidents").count("RAM") == 2
+    desktop.write_text("#!/bin/sh\nexec /usr/bin/sleep 5\n")
+    start = time.monotonic()
+    run("--test-alert",code=1)
+    assert time.monotonic() - start < 4
     desktop.unlink()
     run("--test-alert",code=1)
     run("--alerts","on")
@@ -49,4 +54,10 @@ with tempfile.TemporaryDirectory() as tmp:
         db.commit()
         run("--record","--count","1")
         assert db.execute("SELECT count(*) FROM incidents WHERE stamp=1").fetchone() == (0,)
+        now = int(time.time()*1000)
+        db.executemany("INSERT INTO incidents VALUES(?,?)", [(now-60000-i, "sample") for i in range(2100)])
+        db.commit()
+        run("--record","--count","14")
+        assert db.execute("SELECT count(*) FROM incidents").fetchone() == (2048,)
+        assert len(run("--incidents").splitlines()) == 200
 print("Alert settings, sustained detection, desktop delivery, fallback and expiry passed")

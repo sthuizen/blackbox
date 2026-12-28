@@ -178,3 +178,18 @@ Tests cover hostile stat names, UID filtering, PID reuse, a CPU-bound child, ind
 Blood 0.0.25. Over the first 13 checks spanning about 51 minutes the recorder grew by 152 KiB RSS with median CPU at 0.557% of one core. No automatic restarts or query failures were observed. This is insufficient coverage for a leak assessment. The observer now evaluates roughly six uninterrupted hours of RSS medians. Synthetic tests cover growth, steady usage, a restart and a gap. Intentional upgrades break the trend window but preserve collected checks and milestone timing.
 
 An experimental byte scan of the three needed stat fields avoided splitting every field. In consecutive 30-sample, one-second release recordings with process history enabled, the original used 0.443% of one core and the candidate used 0.456%. This single pair shows no clear benefit, so we retained the simpler parser and an extra truncation test. The independent observer now reads only the latest and oldest records on regular writes instead of decoding the entire history twice. Full decoding is reserved for reports and milestones.
+
+## Phase 10 · Sustained resource incidents
+
+Blood 0.0.25 with the same nine dependencies. The detector shares sensor reads with the archive and uses independent streaks per metric. Minute maxima alone would turn transient spikes into sustained alerts. Blood required the Process capability at the program entry point and an explicit optional result to handle both execution and nonzero-exit errors. Lint favored copying the small streak value and keeping the larger detector move-only.
+
+The initial incremental release build took 15.837 s. A follow-up took 4.709 s. The resulting binary measured 6,367,704 bytes. The final Blood run passed 29 tests, including 23 cached. The offscreen viewer test saved an alert policy using temporary state. A simulated unresponsive notification helper timed out in 1.002 s. An isolated fixture confirmed the 2,048-row retention cap and 200-row output cap. A real test request succeeded from a transient user service.
+
+| Sampling interval | Process history | CPU, one core | Peak RSS (KiB) |
+| --- | --- | ---: | ---: |
+| 1000 ms | Off | 0.117% | 8,528 |
+| 1000 ms | On | 0.590% | 8,548 |
+| 100 ms | Off | 0.763% | 8,540 |
+| 100 ms | On | 1.250% | 8,468 |
+
+One 30-second run per setting using `python3 tools/recorder.py --measure`, with local detection enabled and desktop delivery disabled. The benchmark started during development before a follow-up change to the incident reader and copy annotations. Other development work ran concurrently. Compare directionally with phase 8. The default one-second recorder with process history stayed under the 1% target in this test. The 100 ms configuration exceeded it. No long-term conclusion yet. The deployment restart produced one expected service change and preserved the observation history.

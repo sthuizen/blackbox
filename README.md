@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**0.5.0** adds opt-in process history in the Omarchy viewer and CLI, plus an independent stability tracker. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**0.6.0** adds sustained incident detection, optional desktop alerts and recorder memory trend analysis. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
@@ -96,6 +96,28 @@ Queries take a window of 1–43200 minutes and an optional offset of 0–43200 m
 | `rx`, `tx`, `rd`, `wr` | Network receive/send and disk read/write in bytes per second |
 
 `--report` examines individual minutes before downsampling. It flags CPU, RAM or GPU at or above the configured threshold, CPU temperatures of at least 90°C, and disk reads or writes of at least 100 MiB/s. It counts all flagged minutes and prints the first 500. These are configurable diagnostics and fixed heuristics, not causal attribution. Incident reports remain aggregate even with process history enabled.
+
+## Sustained incidents and desktop alerts
+
+Open **Alerts** to see the last 24 hours of sustained incidents. Set the hold time and notification cooldown, toggle desktop delivery and click **Save alerts**. **Test notification** sends one test even when desktop alerts are off. It does not add an event.
+
+![Alerts tab with synthetic data](docs/alerts.png)
+
+```sh
+blackbox --alerts
+blackbox --alerts on 10 300
+blackbox --test-alert
+blackbox --incidents 1440
+blackbox --alerts off
+```
+
+The recorder automatically logs sustained resource pressure. Desktop notifications default to off. Optional delivery needs `notify-send` (libnotify) and a running desktop notification service. On Omarchy this uses the existing notification daemon. Crash and OOM handling stays with Omarchy. The recorder passes only numeric resource evidence and fixed labels to the notification helper. No process identities are included.
+
+The CPU, RAM and GPU threshold comes from Settings (90% by default). CPU temperature uses 90°C. Disk reads and writes each use 100 MiB/s. The recorder checks each metric independently at each sample. The first high reading starts a timer. The first reading still high after the hold time (1–3600 seconds, default 10) records one event. A lower or missing reading rearms that metric. Events at the same sample are combined. A recorder restart, a threshold or hold change, a backward clock jump or a gap exceeding three sample intervals plus one second resets pending streaks. Choose an interval shorter than the hold time for finer detection.
+
+The global desktop cooldown (10–86400 seconds, default 300) suppresses extra notifications, including retries after failed delivery. It resets when the recorder restarts. Local events still accumulate. A stalled notification helper can delay one reading by up to about a second. Settings are saved in `alerts.json`. Omitting both times preserves the existing policy.
+
+`--incidents [MINUTES]` prints the newest 200 matching events in UTC, defaulting to 1440 minutes (range 1–43200). The recorder keeps up to 2,048 events in `history.sqlite`, also subject to history retention. Events start when the upgraded recorder runs. **Incidents** and `--report` still show individual flagged minute peaks, including short spikes that never triggered an alert.
 
 ## Process history
 
@@ -230,6 +252,7 @@ python3 tools/processes.py
 python3 tools/stability.py
 python3 tools/dashboard.py
 python3 tools/archive.py
+python3 tools/alerts.py
 python3 tools/plugin.py
 # On Omarchy with Quickshell
 tools/test-plugin.sh
