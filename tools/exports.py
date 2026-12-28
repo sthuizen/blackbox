@@ -113,6 +113,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert path.stat().st_mode & 0o777 == 0o600 and folder.stat().st_mode & 0o777 == 0o700
         assert path.read_bytes() == run(fmt, *base).encode()
         assert path != Path(run(fmt, *base, "--save").strip())
+    assert json.loads(run("html", 43200, "--until", end, "--preview"))["rows"] == 1440
     large = json.loads(run("json", 43200))["rows"]
     assert len(large) == 1440 and large[0]["bucket_minutes"] == 30
     assert large[-1]["incidents"] == 1

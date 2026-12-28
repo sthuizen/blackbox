@@ -234,6 +234,36 @@ ShellRoot {
                     break
                 case 40:
                     if (test.ready(p.held && p.point)) {
+                        button("openReplay").clicked()
+                    }
+                    break
+                case 41:
+                    if (test.ready(button("replayExport").enabled)) button("replayExport").clicked()
+                    break
+                case 42:
+                    if (test.ready(button("exportPage").preview?.columns.length===6)) {
+                        button("exportjson").clicked()
+                        button("includeutc").clicked()
+                        button("includedisk").clicked()
+                    }
+                    break
+                case 43:
+                    if (test.ready(button("exportPage").preview?.columns.length===9 && button("exportSave").enabled)) button("exportSave").clicked()
+                    break
+                case 44:
+                    if (test.ready(button("exportPage").saved.endsWith(".json"))) {
+                        button("exportBack").clicked()
+                        button("incidents").clicked()
+                    }
+                    break
+                case 45:
+                    if (test.ready(button("openExport").enabled)) button("openExport").clicked()
+                    break
+                case 46:
+                    if (test.ready(button("exportPage").preview?.columns.length===6 && button("exportSave").enabled)) button("exportSave").clicked()
+                    break
+                case 47:
+                    if (test.ready(button("exportPage").saved.endsWith(".html"))) {
                         if (p.clean([{minute:1,cpu:"<img>"}]).length !== 0) console.log("TEST FAILED input")
                         else console.log("TEST PASSED")
                         Qt.quit()

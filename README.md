@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**0.13.0** adds timeline zoom and synchronized incident replay across nine metrics. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
+**0.14.0** adds private HTML, CSV and JSON diagnostic exports with optional fields. The CLI, terminal dashboard, SQLite archive and recorder also work without Omarchy.
 
 ![Blackbox timeline with example CPU activity](docs/timeline.png)
 
@@ -96,6 +96,39 @@ Queries take a window of 1–43200 minutes and an optional offset of 0–43200 m
 | `rx`, `tx`, `rd`, `wr` | Network receive/send and disk read/write in bytes per second |
 
 `--report` examines individual minutes before downsampling. It flags CPU, RAM or GPU at or above the configured threshold, CPU temperatures of at least 90°C, and disk reads or writes of at least 100 MiB/s. It counts all flagged minutes and prints the first 500. These are configurable diagnostics and fixed heuristics, not causal attribution. Incident reports remain aggregate even with process history enabled.
+
+## Redactable diagnostic exports
+
+Select a time range in **Incidents → Export**, or open **Replay → Export** to use the replay window. Choose HTML for an offline report, CSV for a spreadsheet or JSON for scripts. The preview shows the selected columns and the first row. **Save file** writes a new local file. **Open folder** reveals its location. Blackbox never uploads reports.
+
+![Export settings and first-row preview with synthetic data](docs/export.png)
+
+[Download a synthetic HTML example](docs/example.html) and open it in a browser. It contains no scripts or external resources.
+
+The default report contains relative minutes, bucket length, the number of sustained incidents and independent peak percentages for CPU, RAM and GPU. Each new export starts with optional fields off. Review the entire saved file before sharing. Activity patterns can identify a workload even without timestamps. The preview fixes the time range, but the recorder can update an in-progress minute before saving.
+
+| Optional data | CLI flag | Fields added |
+| --- | --- | --- |
+| Absolute time | `--utc` | UTC start of each bucket |
+| Disk | `--disk` | Peak read and write bytes per second |
+| Network | `--network` | Peak received and sent bytes per second |
+| Sensors | `--sensors` | CPU temperature in °C and battery power in mW |
+| Application names | `--apps` | First listed executable at each minute's CPU and RAM peaks, when available |
+
+Application names are limited to windows of at most 24 hours. They require existing process history and can reveal sensitive activity. Names are validated and prefixed with `app:` to prevent spreadsheet formula interpretation. No option exports PIDs, command lines, full paths, network endpoints, journal messages or incident text. The separate **Copy report** feature still copies its original UTC text.
+
+```sh
+blackbox --export html 60 --preview
+blackbox --export html 60 --save
+blackbox --export csv 60 60 --disk --save
+blackbox --export json 360 --network --sensors --save
+```
+
+Specify 1–43,200 minutes. An optional offset ends the range that many minutes ago. Window plus offset cannot exceed 43,200 minutes. Alternatively, use `--until UNIX_MINUTE` to pin the inclusive end within the last 30 days. The report uses only available retained history. A range with no rows returns exit code 1. Invalid options return 2.
+
+Without `--save` the CLI writes to standard output. Shell redirection uses your shell's permissions. With `--save` it prints the new path under `$XDG_STATE_HOME/blackbox/exports/` (default `~/.local/state/blackbox/exports/`). The directory is owner-only, and new files use mode 0600. Existing files are never overwritten. Saved reports remain until you delete them, independent of archive retention.
+
+Each report has at most 1,440 rows. Buckets start at the requested window's first minute, with width rounded up to a whole number of minutes. A 30-day request uses 30-minute buckets. Empty buckets are omitted, so offsets can skip. The last bucket can be shorter. Incident counts reflect the retained sustained event log. JSON uses schema 1 with `minutes` and `rows`. Missing values appear as null in JSON, blank cells in CSV and dashes in HTML.
 
 ## Timeline zoom and incident replay
 
@@ -384,7 +417,7 @@ The writer requests a data flush about every 30 seconds, on rotation and on the 
 
 The additional `history.sqlite` archive keeps one peak row per UTC minute for seven days by default. It is outside the 16 MiB raw log limit. The recorder saves the first reading in each minute, updates about every ten seconds and finalizes at the next minute boundary or finite capture end. An abrupt stop can lose the latest peak update. The archive starts with new samples after upgrading. Existing raw files remain readable. Archive errors go to the service journal and raw recording can continue.
 
-To remove all collected history, stop the recorder, I/O service, hardware timer and stability timer and close the viewer first. In the Blackbox state directory remove the two JSONL files and the `stability/` directory, `processes.sqlite`, `io.sqlite`, `hardware.sqlite` and `history.sqlite` together with any associated `-wal` and `-shm` files. Keep `settings.json` to preserve preferences.
+To remove all collected history, stop the recorder, I/O service, hardware timer and stability timer and close the viewer first. In the Blackbox state directory remove the two JSONL files and the `stability/` directory, `processes.sqlite`, `io.sqlite`, `hardware.sqlite` and `history.sqlite` together with any associated `-wal` and `-shm` files. Remove any saved reports under `exports/` separately. Keep `settings.json` to preserve preferences.
 
 ## Terminal dashboard
 
@@ -441,6 +474,7 @@ python3 tools/io_activity.py
 python3 tools/boot.py
 python3 tools/anomalies.py
 python3 tools/replay.py
+python3 tools/exports.py
 python3 tools/explorer.py
 python3 tools/stability.py
 python3 tools/dashboard.py

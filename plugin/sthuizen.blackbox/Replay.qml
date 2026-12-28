@@ -286,6 +286,7 @@ ColumnLayout {
             }
         }
         Item { Layout.fillWidth: true }
+        Action { objectName: "replayExport"; text: page.t("export"); enabled: !!page.dataSet?.recorded; onClicked: page.viewer.openExport(page.dataSet.first,page.dataSet.last) }
         Action { objectName: "replayInspect"; text: page.t("inspectReplay"); enabled: !!page.frame; onClicked: page.inspect(page.metric,page.minute) }
     }
     Caption {

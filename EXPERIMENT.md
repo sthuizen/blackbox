@@ -316,3 +316,21 @@ The compiler rejected a contains method on a fixed string array. A short explici
 Synthetic tests exercised latest-peak ties, independent metric selection, clipping at the current minute, gaps, marker boundaries and an archive without an incident table. QtTest simulated wheel zoom, drag selection and click-to-hold. The viewer test also checked replay from the report and alerts, playback speed, stepping, changing context and returning to Timeline. A missing bucket previously fell back to the latest reading on hover. A separate empty selection now prevents that. On the installed viewer a six-hour chart selection resolved to a matching CPU peak and returned to its precise minute after playback.
 
 The main recorder invocation stayed unchanged. At 8.26 hours, 104 observations showed no automatic restarts or failed timeline queries. The rolling RSS change of 404 KiB remained below the investigation threshold. Longer monitoring continues. Replay uses minute peaks and cannot recover the ordering of individual samples within a minute.
+
+## Phase 18 · Redactable diagnostics
+
+Blood 0.0.25, nine locked packages. The first incremental release build took 12.955 seconds. The final small range validation edit rebuilt in 2.515 seconds. The binary grew from 6,728,152 to 6,769,112 bytes (+40,960). Check and lint passed. All 51 Blood tests passed, including 47 cached on the final run.
+
+Ten warm runs per case with `python3 tools/exports.py --measure` used a synthetic 30-day archive. Medians include CLI launch, SQL grouping, formatting, pipe transfer and Python text decoding. CPU measures child time. The benchmark uses default columns and excludes file sync and viewer rendering.
+
+| Format | 60 minutes wall / CPU | 30 days wall / CPU |
+| --- | ---: | ---: |
+| HTML | 3.86 / 3.68 ms | 26.62 / 26.05 ms |
+| CSV | 3.89 / 3.55 ms | 25.53 / 25.09 ms |
+| JSON | 3.91 / 3.69 ms | 26.30 / 25.80 ms |
+
+One allowlist projects the archive into columns and cells before rendering. The formats share missing-value semantics. Blood's JSON encoder handles strings, and exclusive file creation with explicit mode 0600 avoids overwriting a previous report. Default reports do not query the separate process database. The optional names are limited to one CPU leader and one RAM leader per recorded minute. Bucketing longer windows keeps the output bounded but loses the ordering of individual peaks.
+
+Testing compared parsed HTML, CSV and JSON across default, individual and combined options. Synthetic cases included markup, formula-like names, missing metrics, private incident text, symbolic links and repeated saves. The original end-time check could invalidate a pinned 30-day range at a minute boundary. The absolute end is now validated separately from window length. The first Qt layout pushed the preview offscreen. Explicit width constraints fixed it in both regular and tiled windows. The installed viewer cleared optional fields on leaving. Local CLI checks found matching row counts across formats. The published report and screenshot use synthetic data.
+
+At 8.43 hours the observer had logged 106 checks, no automatic restarts and no failed queries. The rolling RSS change remained below the investigation threshold. The main recorder invocation did not change during deployment. Export queries run only on request.

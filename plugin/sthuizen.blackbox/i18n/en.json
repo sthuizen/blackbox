@@ -1,4 +1,13 @@
 {
+  "export": "Export", "exportTitle": "Export diagnostics", "exportSave": "Save file", "exportFolder": "Open folder",
+  "exportCore": "Included by default · Relative minutes, bucket length, sustained incident count, CPU, RAM and GPU peaks.",
+  "exportCount": "%1 rows · up to %2 min each", "exportExtras": "Optional details", "exportSample": "Preview · first row",
+  "extrautc": "UTC timestamps", "extradisk": "Disk rates", "extranetwork": "Network rates", "extrasensors": "Temperature and power", "extraapps": "Application names",
+  "exportApps": "Names can identify the apps you use. Only the first CPU and RAM leaders are included when available.",
+  "exportAppLimit": "Names are available for windows of 24 hours or less.",
+  "exportPrivacy": "PIDs, paths, commands and raw messages stay out of the file. Activity patterns can still reveal private details. Review before sharing.",
+  "exportLocal": "Saved locally only. Nothing is uploaded.", "exportWriteError": "Could not save the private file.",
+  "exportReadError": "No data or unable to read this window.",
   "zoomOut": "Zoom out", "zoomIn": "Zoom in", "replay": "Replay", "backReplay": "Back",
   "contextMinutes": "Minutes", "incidentMarker": "Sustained incident", "minuteGap": "No sample",
   "relativeTime": "%1 min from focus", "focusTime": "Focus · %1", "pauseReplay": "Pause",

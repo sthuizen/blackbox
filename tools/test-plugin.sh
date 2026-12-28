@@ -77,4 +77,7 @@ fi
 grep -q "omarchy-diagnose-crash" "$tmp/sent"
 grep -q "PID 420" "$tmp/sent"
 if grep -Eq "/private|demo-app" "$tmp/sent"; then exit 1; fi
+grep -q '"utc":' "$XDG_STATE_HOME/blackbox/exports/blackbox-1.json"
+grep -q '"read_bps":' "$XDG_STATE_HOME/blackbox/exports/blackbox-1.json"
+grep -q "Relative time" "$XDG_STATE_HOME/blackbox/exports/blackbox-1.html"
 echo "Omarchy viewer controls passed"

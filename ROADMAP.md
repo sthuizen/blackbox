@@ -17,7 +17,7 @@ Weeks are planning estimates from the start of phase 9. The 30-day trial is a re
 | 15 | Shipped | Boot stage comparison, system and user startup charts, service states, failures and restart counts |
 | 16 | Shipped | High minute peaks against local 24-hour baselines, per-metric coverage and timeline inspection |
 | 17 | Shipped | Pointer and selection zoom, synchronized minute replay, sustained incident markers and timeline inspection |
-| 18 | Week 5 | Redactable HTML, CSV and JSON diagnostic exports |
+| 18 | Shipped | Redactable HTML, CSV and JSON exports, field previews and private local saves |
 | 19 | Week 6 | High-resolution capture around incidents |
 | 20 | Week 6 | Compare equivalent Blood, Rust and C collectors |
 | 21 | Week 7 | Security review, stress and recovery tests, 30-day assessment |

@@ -44,6 +44,12 @@ Item {
     property bool tracking: false
     property bool anomalyVisible: false
     property int inspectMinute: -1
+    property int exportParent: 1
+    function openExport(first,last) {
+        exportParent=tab
+        tab=9
+        exportPage.start(first,last)
+    }
     property int returnTab: 0
     property int fixedEnd: 0
     function replay(at,key,width) {
@@ -192,7 +198,7 @@ Item {
         status.running = true
         trackingMode("")
         if (tab === 1 && anomalyVisible) { anomalyPage.refresh(); return }
-        if (tab === 7 || tab === 8) return
+        if (tab === 7 || tab === 8 || tab === 9) return
         if (tab === 6) { hardwarePage.refresh(); return }
         if (tab === 5) return
         if (tab === 4) { eventList.running = true; return }
@@ -403,7 +409,7 @@ Item {
         implicitWidth: 920
         implicitHeight: 670
         minimumSize: Qt.size(420,360)
-        onVisibleChanged: if (!visible) { replayPage.playing=false; crashPage.confirm = false; if (root.shell) root.shell.hide("sthuizen.blackbox") }
+        onVisibleChanged: if (!visible) { if (root.tab===9) root.tab=root.exportParent; replayPage.playing=false; crashPage.confirm = false; if (root.shell) root.shell.hide("sthuizen.blackbox") }
         Shortcut { sequence: "Escape"; onActivated: root.close() }
         Shortcut { sequence: "Ctrl+R"; onActivated: root.tab === 7 ? bootPage.refresh() : root.refresh() }
         Rectangle {
@@ -672,9 +678,21 @@ Item {
                     }
                     RowLayout {
                         Chip { text: tr.t("copy"); enabled: !!root.summary; onClicked: { reportText.selectAll(); reportText.copy(); reportText.deselect(); root.note = "copied" } }
+                        Chip { objectName: "openExport"; text: tr.t("export"); enabled: !!root.summary; onClicked: root.openExport(root.cutoff-root.span+1,root.cutoff) }
                         Chip { objectName: "reportReplay"; text: tr.t("replay"); enabled: root.incidentAt(reportText)>0; onClicked: root.replay(root.incidentAt(reportText),root.incidentKey(reportText),1) }
                         Label { Layout.fillWidth: true; text: tr.t("chooseIncident"); color: root.faint; wrapMode: Text.WordWrap }
                     }
+                }
+                Export {
+                    id: exportPage
+                    objectName: "exportPage"
+                    viewer: root
+                    strings: tr
+                    visible: root.tab===9
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    onVisibleChanged: if (!visible) reset()
+                    onBack: { root.tab=root.exportParent; root.refresh() }
                 }
                 Replay {
                     id: replayPage
