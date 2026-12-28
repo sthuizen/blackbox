@@ -69,6 +69,18 @@ ShellRoot {
                     break
                 case 9:
                     if (test.ready(p.frame && p.frame.rows.length && p.held && p.memoryRank)) {
+                        button("alerts").clicked()
+                    }
+                    break
+                case 10:
+                    if (test.ready(p.alertsReady && p.tab===4 && !p.desktopAlerts)) {
+                        button("desktop").toggled()
+                        button("holdTime").value=17
+                        button("saveAlerts").clicked()
+                    }
+                    break
+                case 11:
+                    if (test.ready(p.desktopAlerts && p.note==="saved")) {
                         if (p.clean([{minute:1,cpu:"<img>"}]).length !== 0) console.log("TEST FAILED input")
                         else console.log("TEST PASSED")
                         Qt.quit()

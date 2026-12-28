@@ -63,15 +63,19 @@ priv fn sensors() -> Sensors needs { std.sys.Fs } {
     move s
 }
 
-priv fn observe(mut p: Peak, r: Reading, s: Sensors) needs { std.sys.Fs } {
-    p.cpu = std.num.max(p.cpu, observed(r.cpu_pct))
-    p.ram = std.num.max(p.ram, (r.ram_used_kib * 100 / r.ram_total_kib).to_i64())
+priv fn observe(mut p: Peak, r: Reading, s: Sensors) -> Peak needs { std.sys.Fs } {
+    let instant = Peak { minute: p.minute, cpu: observed(r.cpu_pct),
+        ram: (r.ram_used_kib * 100 / r.ram_total_kib).to_i64(),
+        rd: observed(r.read_bps), wr: observed(r.write_bps),
+        gpu: sensor(s.gpu, 1, 100), temp: sensor(s.temp, 1000, 200) }
+    p.cpu = std.num.max(p.cpu, instant.cpu)
+    p.ram = std.num.max(p.ram, instant.ram)
     p.rx = std.num.max(p.rx, observed(r.rx_bps))
     p.tx = std.num.max(p.tx, observed(r.tx_bps))
-    p.rd = std.num.max(p.rd, observed(r.read_bps))
-    p.wr = std.num.max(p.wr, observed(r.write_bps))
-    p.gpu = std.num.max(p.gpu, sensor(s.gpu, 1, 100))
-    p.temp = std.num.max(p.temp, sensor(s.temp, 1000, 200))
+    p.rd = std.num.max(p.rd, instant.rd)
+    p.wr = std.num.max(p.wr, instant.wr)
+    p.gpu = std.num.max(p.gpu, instant.gpu)
+    p.temp = std.num.max(p.temp, instant.temp)
     if !s.power.is_empty() {
         let mw = sensor("${s.power}/power_now", 1000, 1000000)
         if mw < 0 {
@@ -81,10 +85,11 @@ priv fn observe(mut p: Peak, r: Reading, s: Sensors) needs { std.sys.Fs } {
         }
         p.power = std.num.max(p.power, mw)
     }
+    instant
 }
 
 priv fn schema() needs { sql.Db } fails { sql.Error } {
-    sql.exec_script("CREATE TABLE IF NOT EXISTS peaks(minute INTEGER PRIMARY KEY,cpu INTEGER,ram INTEGER,rx INTEGER,tx INTEGER,rd INTEGER,wr INTEGER,gpu INTEGER,temp INTEGER,power INTEGER)")?
+    sql.exec_script("CREATE TABLE IF NOT EXISTS peaks(minute INTEGER PRIMARY KEY,cpu INTEGER,ram INTEGER,rx INTEGER,tx INTEGER,rd INTEGER,wr INTEGER,gpu INTEGER,temp INTEGER,power INTEGER); CREATE TABLE IF NOT EXISTS incidents(stamp INTEGER PRIMARY KEY,message TEXT)")?
 }
 
 priv fn persist(p: Peak, days: u64) needs { sql.Db } fails { sql.Error } {
@@ -92,6 +97,7 @@ priv fn persist(p: Peak, days: u64) needs { sql.Db } fails { sql.Error } {
         sql.int(p.minute), sql.int(p.cpu), sql.int(p.ram), sql.int(p.rx), sql.int(p.tx),
         sql.int(p.rd), sql.int(p.wr), sql.int(p.gpu), sql.int(p.temp), sql.int(p.power),
     ])?
+    let _ = sql.exec("DELETE FROM incidents WHERE stamp < ?", [sql.int((p.minute - days.to_i64() * 1440 + 1) * 60000)])?
     let _ = sql.exec("DELETE FROM peaks WHERE minute <= ?", [sql.int(p.minute - days.to_i64() * 1440)])?
 }
 

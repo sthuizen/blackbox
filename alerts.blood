@@ -1,0 +1,121 @@
+namespace blackbox
+
+@derive(std.Json, Copy)
+priv struct Alerts { desktop: bool = false, hold: u64 = 10, cooldown: u64 = 300 }
+
+priv fn valid_alerts(a: Alerts) -> bool {
+    a.hold >= 1 && a.hold <= 3600 && a.cooldown >= 10 && a.cooldown <= 86400
+}
+
+priv fn alert_settings(dir: str) -> Alerts needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read_text("$dir/alerts.json") ?? ""
+    let a = std.json.decode<Alerts>(raw) ?? Alerts {}
+    if valid_alerts(a) { return a }
+    Alerts {}
+}
+
+@derive(Copy)
+priv struct Streak { since: i64 = -1, fired: bool = false }
+
+priv fn crossed(mut s: Streak, hot: bool, now: i64, seconds: u64) -> bool {
+    if !hot { s.since = -1; s.fired = false; return false }
+    if s.since < 0 { s.since = now }
+    if s.fired || now - s.since < seconds.to_i64() * 1000 { return false }
+    s.fired = true
+    true
+}
+
+priv struct Detector {
+    cpu: Streak = Streak {}, ram: Streak = Streak {}, gpu: Streak = Streak {},
+    temp: Streak = Streak {}, rd: Streak = Streak {}, wr: Streak = Streak {},
+    last: i64 = 0, notified: i64 = -1, threshold: i64 = 0, hold: u64 = 0,
+}
+
+priv fn detect(mut d: Detector, p: Peak, stamp: i64, interval: u64, limit: i64, hold: u64) -> str {
+    if stamp < d.last || stamp - d.last > (interval * 3 + 1000).to_i64() || limit != d.threshold || hold != d.hold {
+        let notified = if stamp < d.last { -1 } else { d.notified }
+        d = Detector { threshold: limit, hold, notified }
+    }
+    d.last = stamp
+    let hit = Peak { minute: p.minute }
+    if crossed(mut d.cpu, p.cpu >= limit, stamp, hold) { hit.cpu = p.cpu }
+    if crossed(mut d.ram, p.ram >= limit, stamp, hold) { hit.ram = p.ram }
+    if crossed(mut d.gpu, p.gpu >= limit, stamp, hold) { hit.gpu = p.gpu }
+    if crossed(mut d.temp, p.temp >= 90, stamp, hold) { hit.temp = p.temp }
+    if crossed(mut d.rd, p.rd >= 104857600, stamp, hold) { hit.rd = p.rd }
+    if crossed(mut d.wr, p.wr >= 104857600, stamp, hold) { hit.wr = p.wr }
+    describe(hit, limit)
+}
+
+priv fn due(mut d: Detector, a: Alerts, stamp: i64) -> bool {
+    if !a.desktop || (d.notified >= 0 && stamp - d.notified < a.cooldown.to_i64() * 1000) { return false }
+    d.notified = stamp
+    true
+}
+
+priv fn notify_desktop(message: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("notify-send")
+    std.sys.arg(mut cmd, "--app-name=Blackbox")
+    std.sys.arg(mut cmd, "Blackbox · Sustained resource use")
+    std.sys.arg(mut cmd, message)
+    std.sys.timeout(mut cmd, 1000000000)
+    let result: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    result.is_some()
+}
+
+priv fn log_incident(dir: str, stamp: i64, message: str) needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
+    provide { sql.sqlite.Open("$dir/history.sqlite", .{}) } {
+        schema()?
+        let _ = sql.exec("INSERT OR REPLACE INTO incidents VALUES(?,?)", [sql.int(stamp),sql.text(message)])?
+        sql.exec_script("DELETE FROM incidents WHERE stamp < (SELECT stamp FROM incidents ORDER BY stamp DESC LIMIT 1 OFFSET 2047)")?
+    }
+}
+
+@derive(sql.Row)
+priv struct Incident { stamp: i64, message: str }
+
+priv fn incidents(dir: str, start: i64) -> Vec<Incident> needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
+    if !(std.sys.Fs.exists("$dir/history.sqlite") ?? false) { return [] }
+    provide { sql.sqlite.Open("$dir/history.sqlite", .{}) } {
+        // Pre-0.6 archives have no incident table. A read must not migrate them.
+        let tables = sql.query_as<Incident>("SELECT 0 AS stamp,name AS message FROM sqlite_master WHERE name='incidents' AND type='table'", [])?
+        if tables.is_empty() { return [] }
+        sql.query_as<Incident>("SELECT stamp,message FROM incidents WHERE stamp >= ? ORDER BY stamp DESC LIMIT 200", [sql.int(start)])?
+    }
+}
+
+priv fn alert_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let dir = state_dir()
+    if dir.is_empty() { return 1 }
+    if args[0] == "--test-alert" {
+        if args.len() != 1 { return 2 }
+        if notify_desktop("Test notification. No incident was recorded.") { return 0 }
+        std.sys.Stdio.eprintln("Desktop notification failed. Check notify-send and your desktop session.")
+        return 1
+    }
+    if args[0] == "--alerts" {
+        let a = alert_settings(dir)
+        if args.len() > 1 {
+            if (args.len() != 2 && args.len() != 4) || (args[1] != "on" && args[1] != "off") { return 2 }
+            a.desktop = args[1] == "on"
+            if args.len() == 4 { a.hold = number(args, 2); a.cooldown = number(args, 3) }
+            if !valid_alerts(a) { return 2 }
+            ensure_private(dir)?
+            std.sys.Fs.write_atomic("$dir/alerts.json", std.json.encode(a))?
+        }
+        std.sys.Stdio.write_out("${std.json.encode(a)}\n")?
+        return 0
+    }
+    let minutes = if args.len() == 1 { 1440 } else { number(args, 1) }
+    if args.len() > 2 || minutes < 1 || minutes > 43200 { return 2 }
+    let .Ok(rows) = try incidents(dir, (now_minute() - minutes.to_i64() + 1) * 60000) else {
+        std.sys.Stdio.eprintln("Cannot read incident history")
+        return 1
+    }
+    for row in rows {
+        if row.stamp < 0 || row.stamp > 6000000000000 { continue }
+        let time = std.time.format_rfc3339(std.time.Timestamp { ns: row.stamp * 1000000 })
+        std.sys.Stdio.write_out("$time  ${row.message}\n")?
+    }
+    0
+}

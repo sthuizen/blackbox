@@ -1,6 +1,6 @@
 namespace blackbox
 
-priv const HELP: str = "Blackbox 0.5.0  |  Linux system monitor\n\nUsage: blackbox --process-monitor [on|off]\n       blackbox --processes [UTC_MINUTE [SPAN_MINUTES]]\n       blackbox --timeline MINUTES [OFFSET_MINUTES]\n       blackbox --report MINUTES [OFFSET_MINUTES]\n       blackbox --settings | --configure INTERVAL_MS DAYS THRESHOLD_PCT\n       blackbox --record [--interval MS] [--count N]\n       blackbox --recorded [--json] [--count 1..240]\n       blackbox --recorded --dashboard [--interval MS]\n       blackbox [--json] [--interval MS] [--count N | --watch | --dashboard]\n\n  --record       Write rotating JSONL until stopped (or N samples)\n  --recorded     Read latest samples or follow in dashboard\n  --interval MS   Sample every 100 to 60000 ms (default 1000)\n  --count N       Print N samples (default 1)\n  --dashboard     Interactive terminal graphs (no --json)\n  --watch         Stream until Ctrl+C\n  --json          Emit one JSON object per line\n  -h, --help      Show this help\n"
+priv const HELP: str = "Blackbox 0.6.0  |  Linux system monitor\n\nUsage: blackbox --alerts [on|off [HOLD_SECONDS COOLDOWN_SECONDS]]\n       blackbox --incidents [MINUTES] | --test-alert\n       blackbox --process-monitor [on|off]\n       blackbox --processes [UTC_MINUTE [SPAN_MINUTES]]\n       blackbox --timeline MINUTES [OFFSET_MINUTES]\n       blackbox --report MINUTES [OFFSET_MINUTES]\n       blackbox --settings | --configure INTERVAL_MS DAYS THRESHOLD_PCT\n       blackbox --record [--interval MS] [--count N]\n       blackbox --recorded [--json] [--count 1..240]\n       blackbox --recorded --dashboard [--interval MS]\n       blackbox [--json] [--interval MS] [--count N | --watch | --dashboard]\n\n  --record       Write rotating JSONL until stopped (or N samples)\n  --recorded     Read latest samples or follow in dashboard\n  --interval MS   Sample every 100 to 60000 ms (default 1000)\n  --count N       Print N samples (default 1)\n  --dashboard     Interactive terminal graphs (no --json)\n  --watch         Stream until Ctrl+C\n  --json          Emit one JSON object per line\n  -h, --help      Show this help\n"
 
 @derive(Copy)
 priv struct Config { ms: u64 = 1000, count: u64 = 1, json: bool = false, dashboard: bool = false, writer: bool = false, saved: bool = false, custom: bool = false }
@@ -98,8 +98,11 @@ priv fn render(r: Reading) -> str {
     "${r.time}  CPU $cpu  RAM $ram  NET $net  DISK $disk"
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
     let args = std.os.args()
+    if args.len() > 0 && (args[0] == "--alerts" || args[0] == "--incidents" || args[0] == "--test-alert") {
+        return alert_cli(args)?
+    }
     if args.len() > 0 && (args[0] == "--process-monitor" || args[0] == "--processes") {
         return process_cli(args)?
     }

@@ -65,7 +65,7 @@ priv fn recover(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     repair(fd)?
 }
 
-priv fn recorder(dir: str, cfg: Config) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn recorder(dir: str, cfg: Config) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
     ensure_private(dir)?
     let lock = private_file("$dir/writer.lock")?
     defer std.sys.Fs.close_quiet(move lock)
@@ -78,6 +78,8 @@ priv fn recorder(dir: str, cfg: Config) -> u8 needs { std.sys.Fs, std.sys.Clock,
     }
     recover(dir)?
     let hw = sensors()
+    let alerts = alert_settings(dir)
+    let detector = Detector {}
     let prefs = preferences(dir)
     let checked = std.sys.Clock.now()
     let peak = Peak { minute: -1 }
@@ -90,6 +92,7 @@ priv fn recorder(dir: str, cfg: Config) -> u8 needs { std.sys.Fs, std.sys.Clock,
     let left = cfg.count
     loop {
         if std.sys.Clock.now() - checked >= 1000000000 {
+            alerts = alert_settings(dir)
             prefs = preferences(dir)
             checked = std.sys.Clock.now()
         }
@@ -121,7 +124,17 @@ priv fn recorder(dir: str, cfg: Config) -> u8 needs { std.sys.Fs, std.sys.Clock,
             peak = Peak { minute }
             last_saved = 0
         }
-        observe(mut peak, r, hw)
+        let instant = observe(mut peak, r, hw)
+        let hit = detect(mut detector, instant, stamp, interval, prefs.threshold.to_i64(), alerts.hold)
+        if !hit.is_empty() {
+            let message = "$hit  (at least ${alerts.hold}s)"
+            if !(try log_incident(dir, stamp, message)).is_ok() {
+                std.sys.Stdio.eprintln("Blackbox could not save an incident")
+            }
+            if due(mut detector, alerts, stamp) && !notify_desktop(message) {
+                std.sys.Stdio.eprintln("Blackbox desktop notification failed")
+            }
+        }
         update_tasks(mut monitor, cur, r, stamp, left == 1)
         if last_saved == 0 || cur.tick - last_saved >= 10000000000 || left == 1 {
             let ok = (try archive(dir, peak, prefs.days)).is_ok()

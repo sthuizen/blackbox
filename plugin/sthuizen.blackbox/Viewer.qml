@@ -88,10 +88,48 @@ Item {
             else if (code !== 0 && root.tab === 3) { root.leaders = null; root.note = "error" }
         }
     }
+    property bool desktopAlerts: false
+    property bool alertsReady: false
+    property string events: ""
+    Process {
+        id: alertPolicy
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    let a = JSON.parse(text.slice(0,512))
+                    if (typeof a.desktop !== "boolean" || !Number.isSafeInteger(a.hold) ||
+                        a.hold < 1 || a.hold > 3600 || !Number.isSafeInteger(a.cooldown) ||
+                        a.cooldown < 10 || a.cooldown > 86400) throw Error()
+                    root.desktopAlerts = a.desktop
+                    holdBox.value = a.hold
+                    cooldownBox.value = a.cooldown
+                    root.alertsReady = true
+                } catch(e) { root.note = "error" }
+            }
+        }
+        onExited: code => {
+            if (code !== 0) root.note = "error"
+            else if (command.length === 5 && root.note !== "error") root.note = "saved"
+        }
+    }
+    Process {
+        id: eventList
+        command: [root.exe, "--incidents", "1440"]
+        stdout: StdioCollector { onStreamFinished: root.events = text.slice(0,64000).trim() }
+        onExited: code => { if (code !== 0) { root.events = ""; root.note = "error" } }
+    }
+    Process {
+        id: testAlert
+        command: [root.exe, "--test-alert"]
+        onExited: code => root.note = code === 0 ? "sent" : "notifyFailed"
+    }
     function open(payload) {
         window.visible = true
         note = ""
         settings.running = true
+        alertsReady = false
+        alertPolicy.command = [exe, "--alerts"]
+        alertPolicy.running = true
         refresh()
     }
     function close() { window.visible = false }
@@ -99,6 +137,7 @@ Item {
         if (!window.visible) return
         status.running = true
         trackingMode("")
+        if (tab === 4) { eventList.running = true; return }
         if (tab === 3) {
             if (tasks.running) { tasks.pending = true; return }
             lastMinute = held && point ? Math.min(cutoff,point.minute+step-1) : Math.floor(Date.now()/60000)
@@ -323,7 +362,7 @@ Item {
                 RowLayout {
                     spacing: 6
                     Repeater {
-                        model: ["timeline","incidents","settings","processes"]
+                        model: ["timeline","incidents","settings","processes","alerts"]
                         Chip {
                             required property string modelData
                             required property int index
@@ -345,7 +384,7 @@ Item {
                         }
                     }
                     Item { Layout.fillWidth: true }
-                    Label { text: root.note ? tr.t(root.note) : ""; color: root.note === "error" ? Commons.Color.urgent : root.faint; Layout.maximumWidth: 340 }
+                    Label { text: root.note ? tr.t(root.note) : ""; color: root.note === "error" ? Commons.Color.urgent : root.faint; Layout.maximumWidth: 210 }
                 }
                 Rectangle { Layout.fillWidth: true; height: 1; color: root.tile }
                 RowLayout {
@@ -501,6 +540,62 @@ Item {
                         }
                     }
                     Chip { text: tr.t("copy"); enabled: !!root.summary; onClicked: { reportText.selectAll(); reportText.copy(); reportText.deselect(); root.note = "copied" } }
+                }
+                ColumnLayout {
+                    visible: root.tab === 4
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 10
+                    RowLayout {
+                        Label { text: tr.t("desktop"); Layout.fillWidth: true }
+                        Label { text: tr.t(root.desktopAlerts ? "on" : "off") }
+                        Kit.ToggleSwitch {
+                            objectName: "desktop"
+                            checked: root.desktopAlerts
+                            busy: !root.alertsReady || alertPolicy.running
+                            onToggled: { root.desktopAlerts = !root.desktopAlerts; root.note = "" }
+                        }
+                    }
+                    RowLayout {
+                        Label { text: tr.t("holdTime"); Layout.fillWidth: true }
+                        NumberBox { id: holdBox; objectName: "holdTime"; from: 1; to: 3600; value: 10 }
+                    }
+                    RowLayout {
+                        Label { text: tr.t("cooldown"); Layout.fillWidth: true }
+                        NumberBox { id: cooldownBox; from: 10; to: 86400; stepSize: 10; value: 300 }
+                    }
+                    RowLayout {
+                        Chip {
+                            objectName: "saveAlerts"
+                            text: tr.t("saveAlerts")
+                            primary: true
+                            enabled: root.alertsReady && !alertPolicy.running
+                            onClicked: {
+                                root.note = ""
+                                alertPolicy.command = [root.exe,"--alerts",root.desktopAlerts ? "on" : "off",
+                                                       String(holdBox.value),String(cooldownBox.value)]
+                                alertPolicy.running = true
+                            }
+                        }
+                        Chip { text: tr.t("testAlert"); enabled: !testAlert.running; onClicked: testAlert.running = true }
+                    }
+                    Label { text: tr.t("alertHelp"); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.faint }
+                    Label { text: tr.t("recentEvents"); font.bold: true }
+                    Controls.ScrollView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Controls.TextArea {
+                            readOnly: true
+                            selectByMouse: true
+                            textFormat: TextEdit.PlainText
+                            text: root.events || tr.t("noEvents")
+                            color: root.ink
+                            background: Rectangle { radius: 6; color: root.tile }
+                            font.family: "monospace"
+                            wrapMode: TextEdit.Wrap
+                            padding: 10
+                        }
+                    }
                 }
                 ColumnLayout {
                     visible: root.tab === 3

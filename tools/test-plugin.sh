@@ -37,4 +37,5 @@ if grep -Eq 'TypeError|ReferenceError|TEST FAILED|Binding loop|Cannot assign' "$
     exit 1
 fi
 ./blackbox --settings | grep -q '"interval":1500'
+./blackbox --alerts | grep -q '"hold":17'
 echo "Omarchy viewer controls passed"

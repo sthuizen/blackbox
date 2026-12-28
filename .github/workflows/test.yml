@@ -31,5 +31,6 @@ jobs:
           python3 tools/processes.py
           python3 tools/stability.py
           python3 tools/archive.py
+          python3 tools/alerts.py
           python3 tools/plugin.py
           timeout 30 python3 tools/dashboard.py

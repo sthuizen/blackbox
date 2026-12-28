@@ -1,0 +1,38 @@
+namespace blackbox
+
+test "independent streaks rearm after recovery and ignore short spikes" {
+    let d = Detector {}
+    let p = Peak { minute: 1, cpu: 90, ram: 88 }
+    assert detect(mut d, p, 1000, 1000, 90, 2).is_empty()
+    p.ram = 93
+    assert detect(mut d, p, 2000, 1000, 90, 2).is_empty()
+    assert detect(mut d, p, 3000, 1000, 90, 2) == "CPU 90%"
+    p.cpu = -1
+    assert detect(mut d, p, 4000, 1000, 90, 2) == "RAM 93%"
+    p.cpu = 92
+    assert detect(mut d, p, 5000, 1000, 90, 2).is_empty()
+    assert detect(mut d, p, 7000, 1000, 90, 2) == "CPU 92%"
+}
+
+test "time gaps, policy changes and clock resets break streaks" {
+    let d = Detector {}
+    let p = Peak { minute: 1, gpu: 97, rd: 104857600, wr: 104857600, temp: 90 }
+    assert detect(mut d, p, 1000, 1000, 90, 1).is_empty()
+    assert detect(mut d, p, 8000, 1000, 90, 1).is_empty()
+    assert detect(mut d, p, 9000, 1000, 89, 1).is_empty()
+    assert detect(mut d, p, 2000, 1000, 89, 1).is_empty()
+    assert detect(mut d, p, 3000, 1000, 89, 1) == describe(p, 89)
+    assert detect(mut d, p, 4000, 1000, 89, 1).is_empty()
+}
+
+test "global cooldown applies only to desktop delivery" {
+    let d = Detector {}
+    let a = Alerts { cooldown: 10 }
+    assert !due(mut d, a, 1)
+    a.desktop = true
+    assert due(mut d, a, 1000)
+    assert !due(mut d, a, 10999)
+    assert due(mut d, a, 11000)
+    assert !valid_alerts(Alerts { hold: 0 })
+    assert !valid_alerts(Alerts { cooldown: 86401 })
+}
