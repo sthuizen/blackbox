@@ -1,0 +1,83 @@
+namespace blackbox
+
+@derive(std.Json)
+priv struct Replay {
+    first: i64, last: i64, focus: i64, recorded: u64 = 0,
+    frames: Vec<Option<Peak>> = [], markers: Vec<i64> = [],
+}
+
+// Resolve the selected aggregate bucket using the original minute records.
+// Equal peaks prefer the latest occurrence. An exact incident keeps its
+// timestamp even if no metric was recorded at that minute.
+priv fn replay_focus(rows: Vec<Peak>, start: i64, end: i64, metric: str) -> i64 {
+    let best: i64 = -1
+    let minute = start
+    for p in rows {
+        if p.minute < start || p.minute > end { continue }
+        let value = peak_value(p,metric)
+        if value >= 0 && value >= best { minute = p.minute; best = value }
+    }
+    minute
+}
+
+priv fn replay_frames(rows: Vec<Peak>, focus: i64, radius: i64, now: i64) -> Replay {
+    let first = std.num.max(1,focus-radius)
+    let last = std.num.min(now,focus+radius)
+    let result = Replay { first, last, focus }
+    let next = first
+    for row in rows {
+        if row.minute < next || row.minute > last { continue }
+        while next < row.minute {
+            result.frames.push(.None)
+            next += 1
+        }
+        result.frames.push(.Some(row.clone()))
+        result.recorded += 1
+        next += 1
+    }
+    while next <= last {
+        result.frames.push(.None)
+        next += 1
+    }
+    move result
+}
+
+priv fn replay_query(dir: str, start: i64, end: i64, metric: str, radius: i64, now: i64) -> Replay needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
+    let rows = timeline(dir,std.num.max(1,start-radius),std.num.min(now,end+radius),1)?
+    let focus = replay_focus(rows,start,end,metric)
+    let result = replay_frames(rows,focus,radius,now)
+    provide { sql.sqlite.Open("$dir/history.sqlite", .{}) } {
+        let tables = sql.query_as<Incident>("SELECT 0 AS stamp,name AS message FROM sqlite_master WHERE name='incidents' AND type='table'", [])?
+        if !tables.is_empty() {
+            let markers = sql.query_as<Incident>("SELECT DISTINCT stamp/60000 AS stamp,'' AS message FROM incidents WHERE stamp >= ? AND stamp < ? ORDER BY stamp LIMIT 241",[sql.int(result.first*60000),sql.int((result.last+1)*60000)])?
+            for marker in markers { result.markers.push(marker.stamp) }
+        }
+    }
+    move result
+}
+
+priv fn replay_cli(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if args.len() < 2 || args.len() > 5 { return 2 }
+    let start = number(args,1)
+    let radius = if args.len() >= 3 { number(args,2) } else { 10 }
+    let metric = if args.len() >= 4 { args[3].clone() } else { "cpu" }
+    let width = if args.len() >= 5 { number(args,4) } else { 1 }
+    let now = now_minute()
+    if start == 0 || start > now.to_u64() || radius == 0 || radius > 120 || width == 0 || width > 180 { return 2 }
+    let known = false
+    for key in ["cpu","ram","gpu","temp","power","rx","tx","rd","wr"] { if key == metric { known = true } }
+    if !known { return 2 }
+    let dir = state_dir()
+    if dir.is_empty() || !std.sys.Fs.exists("$dir/history.sqlite")? {
+        std.sys.Stdio.eprintln("No archive yet.")
+        return 1
+    }
+    let first = start.to_i64()
+    let end = std.num.min(first+width.to_i64()-1,now)
+    let .Ok(data) = try replay_query(dir,first,end,metric,radius.to_i64(),now) else {
+        std.sys.Stdio.eprintln("Cannot read replay history")
+        return 1
+    }
+    std.sys.Stdio.write_out("${std.json.encode(data)}\n")?
+    0
+}

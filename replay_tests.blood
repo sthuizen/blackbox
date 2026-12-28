@@ -1,0 +1,17 @@
+namespace blackbox
+
+test "replay isolates the requested metric and bucket with latest peak tie break" {
+    let rows: Vec<Peak> = [Peak { minute: 10, cpu: 98 }, Peak { minute: 11, cpu: 15, gpu: 80 },
+        Peak { minute: 12, cpu: 75, gpu: 23 }, Peak { minute: 13, cpu: 75 }, Peak { minute: 14, cpu: 96 }]
+    assert replay_focus(rows,11,13,"cpu") == 13
+    assert replay_focus(rows,11,13,"gpu") == 11
+    assert replay_focus(rows,11,13,"power") == 11
+}
+
+test "replay leaves holes and cuts off future frames" {
+    let rows: Vec<Peak> = [Peak { minute: 5, cpu: 30 }, Peak { minute: 7, cpu: 0 }, Peak { minute: 9, cpu: 20 }]
+    let r = replay_frames(rows,6,2,7)
+    assert r.first == 4 && r.last == 7 && r.focus == 6 && r.recorded == 2
+    assert r.frames.len() == 4 && r.frames[0].is_none() && r.frames[2].is_none()
+    assert r.frames[3].is_some()
+}
