@@ -259,6 +259,8 @@ Open **Hardware → Overview** in the Omarchy viewer for current fan speed, GPU 
 
 Choose **Fan** for RPM bars with CPU and GPU temperature lines. Hover to compare all three peaks in the same time bucket. RPM and °C have independent scales starting at zero. Peaks can come from different samples within a bucket.
 
+![Fan RPM bars and CPU and GPU temperature lines with synthetic readings](docs/fan.png)
+
 Blackbox reads the fastest available `/sys/class/hwmon/hwmon*/fan*_input` in RPM at each hardware sample, without elevated privileges or fan control. Live JSON uses `thermal.fan_rpm` and history uses `fan_rpm`. Zero means stopped. Missing sensors and history before RC2 show a dash (-1 in JSON). The separate fans table follows the same retention as other hardware readings.
 
 ![Hardware overview using synthetic sensor readings and a thermal marker](docs/hardware.png)

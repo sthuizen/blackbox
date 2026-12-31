@@ -112,7 +112,14 @@ ShellRoot {
                     }
                     break
                 case 17:
-                    if (test.ready(button("hardwarePage").live && button("hardwarePage").history.length)) button("gpuClients").clicked()
+                    let hw=button("hardwarePage")
+                    if (!hw.live || !hw.history.length) { test.ready(false); break }
+                    hw.metric="fan_rpm"
+                    hw.cursor=hw.history[0].minute-hw.first
+                    if (test.ready(hw.fans && hw.selected && hw.scaleMax>=hw.selected.fan_rpm &&
+                                   hw.reading(0).endsWith(" RPM") && hw.reading(-1)==="—" &&
+                                   hw.heatMax>=Math.max(hw.selected.cpu_c,hw.selected.gpu_c)))
+                        button("gpuClients").clicked()
                     break
                 case 18:
                     if (test.ready(button("hardwarePage").showClients && !button("hardwarePage").enabledTracking)) {

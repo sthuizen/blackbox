@@ -408,3 +408,5 @@ Blood 0.0.25 on Linux x86-64. All 54 Blood tests, check, lint, release build, co
 | --hardware-history | 1.68 / 1.50 | 1.95 / 1.75 |
 
 The one-second recorder is unchanged. Cooling state cannot supply RPM, so the optional 30-second sampler reads hwmon tachometers. A companion table preserves the old nine-column inserts on rollback. The fastest fan may change identity on multi-fan systems. Independent bucket peaks cannot resolve sub-minute lag. No failed build or test attempts in this milestone.
+
+Both GitHub workflows passed for c4cb8cb. Verified the downloaded RC2 archive and PKGBUILD against SHA256SUMS, checked the published executable on live hardware and ran makepkg --verifysource. The offscreen Qt test also checks the fan scale, hover selection and missing versus stopped display. The top-level proxy lacked a QML engine for screenshot capture, so the synthetic preview uses the viewer's inner scene.
