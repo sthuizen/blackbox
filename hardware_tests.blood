@@ -54,12 +54,15 @@ test "hardware archive retains a throttle change across the same minute" {
         b.stamp = 320
         b.package_count = 6
         p.cpu_c = 61
+        p.fan_rpm = 3200
         let _ = store_hardware(mut p,b,1)?
         assert p.throttled == 1
         p.throttled = -1
+        p.fan_rpm = 0
         b.stamp = 330
         let _ = store_hardware(mut p,b,1)?
-        let rows = sql.query_as<HardwarePeak>("SELECT * FROM hw",[])?
+        let rows = sql.query_as<HardwarePeak>("SELECT * FROM hw JOIN fans USING(minute)",[])?
+        assert rows[0].fan_rpm == 3200
         assert rows.len() == 1 && rows[0].cpu_c == 70 && rows[0].throttled == 1
     }
 }
@@ -77,4 +80,10 @@ test "AMD v2.1 thermal bits exclude PROCHOT and power limits" {
     bytes[3] = 2
     assert amd_thermal(bytes) == -1
     assert amd_thermal([]) == -1
+}
+
+test "fan channels exclude limits and labels" {
+    assert fan_input("fan1_input") && fan_input("fan12_input")
+    assert !fan_input("fan_input") && !fan_input("fan0_input")
+    assert !fan_input("fan1_min") && !fan_input("fanX_input") && !fan_input("temp1_input")
 }

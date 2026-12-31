@@ -1,6 +1,6 @@
 # Use Blackbox on Linux without building it
 
-**1.0.0-rc.1 is for testing.** Stable v1.0 requires a passing 30-day stability test. The published archive contains the executable, user service files and optional Omarchy plugin. No compiler, Blood installation, Git checkout, package build or root access is needed.
+**1.0.0-rc.2 is for testing.** Stable v1.0 requires a passing 30-day stability test. The published archive contains the executable, user service files and optional Omarchy plugin. No compiler, Blood installation, Git checkout, package build or root access is needed.
 
 ## 1. Check your system
 
@@ -13,7 +13,7 @@ getconf GNU_LIBC_VERSION
 
 Look for `x86_64` and `glibc 2.38` or newer. The published binary uses the standard loader at `/lib64/ld-linux-x86-64.so.2` and Linux counters in `/proc` and `/sys`. These checks matter more than your distro name. The release was built and tested in Ubuntu 24.04 CI and checked on Arch with Omarchy. On Fedora, Debian, Mint, openSUSE and other distributions, check the local version first. Compatibility on every release has not been tested.
 
-If getconf is unavailable, check `ldd --version` for GNU libc. There is no native RC1 download for ARM, 32-bit Linux, musl-only systems such as stock Alpine, or older glibc. Avoid replacing your system libc to try this candidate.
+If getconf is unavailable, check `ldd --version` for GNU libc. There is no native RC2 download for ARM, 32-bit Linux, musl-only systems such as stock Alpine, or older glibc. Avoid replacing your system libc to try this candidate.
 
 | What you want | Requirements |
 | --- | --- |
@@ -29,18 +29,19 @@ If getconf is unavailable, check `ldd --version` for GNU libc. There is no nativ
 Open a Bash terminal in an empty directory. Use curl, sha256sum, tar and gzip. The commands stop before unpacking if verification fails.
 
 ```sh
-base=https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.1
-file=blackbox-1.0.0-rc.1-linux-x86_64.tar.gz
+base=https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.2
+file=blackbox-1.0.0-rc.2-linux-x86_64.tar.gz
 curl -fL "$base/$file" -o "$file" &&
-  echo "c6403cdb616863221f39ef99bd532dd3516776993e8f4fbb242404a641fe7192  $file" | sha256sum -c - &&
+  curl -fL "$base/SHA256SUMS" -o SHA256SUMS &&
+  grep -F "  $file" SHA256SUMS | sha256sum -c - &&
   tar -xzf "$file" &&
-  cd blackbox-1.0.0-rc.1-linux-x86_64 &&
+  cd blackbox-1.0.0-rc.2-linux-x86_64 &&
   ./blackbox --help
 ```
 
-Expect `OK` and `Blackbox 1.0.0-rc.1`. The shell is now in the extracted directory. The checksum detects download errors and is unsigned.
+Expect `OK` and `Blackbox 1.0.0-rc.2`. The shell is now in the extracted directory. The checksum detects download errors and is unsigned.
 
-**Browser download** — save the [prebuilt Linux archive](https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.1/blackbox-1.0.0-rc.1-linux-x86_64.tar.gz). Skip GitHub’s source archives and PKGBUILD. In the download directory, run the same block with the curl line omitted. You can also compare `sha256sum blackbox-1.0.0-rc.1-linux-x86_64.tar.gz` to the archive line in [SHA256SUMS](https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.1/SHA256SUMS).
+**Browser download** — save the [prebuilt Linux archive](https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.2/blackbox-1.0.0-rc.2-linux-x86_64.tar.gz). Skip GitHub’s source archives and PKGBUILD. In the download directory, run the same block with both curl lines omitted after also downloading SHA256SUMS. You can also compare `sha256sum blackbox-1.0.0-rc.2-linux-x86_64.tar.gz` to the archive line in [SHA256SUMS](https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.2/SHA256SUMS).
 
 ## 3. Try it without installing
 

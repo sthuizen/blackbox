@@ -1,16 +1,19 @@
 **Prebuilt Linux x86-64 download for testing.** Stable v1.0 requires a passing 30-day stability test. That assessment is pending.
 
-Use the [Linux executable archive](https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.1/blackbox-1.0.0-rc.1-linux-x86_64.tar.gz) on distributions with glibc 2.38 or newer and the standard dynamic loader. Check `uname -m` and `getconf GNU_LIBC_VERSION`. No compiler, Git, root privileges or package build required. Skip PKGBUILD and the source archives. There is no native ARM or musl download for RC1.
+RC2 adds live fan RPM and a shared history chart for fan speed, CPU temperature and GPU temperature under **Hardware → Overview → Fan**. Older records remain readable.
+
+Use the [Linux executable archive](https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.2/blackbox-1.0.0-rc.2-linux-x86_64.tar.gz) on distributions with glibc 2.38 or newer and the standard dynamic loader. Check `uname -m` and `getconf GNU_LIBC_VERSION`. No compiler, Git, root privileges or package build required. Skip PKGBUILD and the source archives. There is no native ARM or musl download for RC2.
 
 From an empty directory in Bash, download and verify the archive. The checksum is unsigned.
 
 ```sh
-base=https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.1
-file=blackbox-1.0.0-rc.1-linux-x86_64.tar.gz
+base=https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.2
+file=blackbox-1.0.0-rc.2-linux-x86_64.tar.gz
 curl -fL "$base/$file" -o "$file" &&
-  echo "c6403cdb616863221f39ef99bd532dd3516776993e8f4fbb242404a641fe7192  $file" | sha256sum -c - &&
+  curl -fL "$base/SHA256SUMS" -o SHA256SUMS &&
+  grep -F "  $file" SHA256SUMS | sha256sum -c - &&
   tar -xzf "$file" &&
-  cd blackbox-1.0.0-rc.1-linux-x86_64 &&
+  cd blackbox-1.0.0-rc.2-linux-x86_64 &&
   ./blackbox --help
 ```
 
@@ -20,4 +23,4 @@ The terminal dashboard, history and reports work without Omarchy. The tray requi
 
 **[Current no-build installation guide](https://github.com/sthuizen/blackbox/blob/main/docs/INSTALL.md)** · [Full feature reference](https://github.com/sthuizen/blackbox/blob/main/README.md)
 
-The documentation inside the original archive predates these instructions. Use the online guide for per-user installation, systemd or foreground recording, upgrades, rollback and troubleshooting. Please use synthetic examples in issue reports.
+Use the online guide for per-user installation, systemd or foreground recording, upgrades, rollback and troubleshooting. Please use synthetic examples in issue reports.

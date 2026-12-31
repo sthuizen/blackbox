@@ -21,7 +21,7 @@ Weeks are planning estimates from the start of phase 9. The 30-day trial is a re
 | 19 | Shipped | One-second incident and manual capture, 60 seconds of context on either side, synchronized replay and bounded retention |
 | 20 | Cancelled | Cross-language collector comparison removed from scope |
 | 21 | Tests shipped | Defensive review, stress and recovery tests. Live 30-day assessment pending. |
-| 22 | Release candidate | v1.0.0-rc.1, automated Linux prereleases and Arch recipe. Use the [prebuilt Linux archive](docs/INSTALL.md). Stable release and new distribution work await a passing 30-day stability test. |
+| 22 | Release candidate | v1.0.0-rc.2, automated Linux prereleases and Arch recipe. Use the [prebuilt Linux archive](docs/INSTALL.md). Stable release and new distribution work await a passing 30-day stability test. |
 | 23 | After the stability test passes | Standalone Linux graphical interface |
 | 24 | After Phase 23 | Optional AI troubleshooting, agent skill, local models and cloud adapters |
 | 25 | After Phase 24 | Cross-distribution packaging and testing |

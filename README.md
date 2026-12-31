@@ -4,7 +4,7 @@
 
 Blackbox is a local Linux system recorder written in [Blood](https://github.com/anomalyco/blood). Look back at a slowdown, compare CPU, memory, GPU and I/O peaks, and copy a time-stamped incident report. It works without root access or network requests. Recording is opt-in.
 
-**[Download Blackbox 1.0.0-rc.1 for Linux x86-64](https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.1/blackbox-1.0.0-rc.1-linux-x86_64.tar.gz)** · [Installation and troubleshooting](docs/INSTALL.md) · [Release notes](https://github.com/sthuizen/blackbox/releases/tag/v1.0.0-rc.1)
+**[Download Blackbox 1.0.0-rc.2 for Linux x86-64](https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.2/blackbox-1.0.0-rc.2-linux-x86_64.tar.gz)** · [Installation and troubleshooting](docs/INSTALL.md) · [Release notes](https://github.com/sthuizen/blackbox/releases/tag/v1.0.0-rc.2)
 
 This is a testing release. **Stable v1.0 requires a passing 30-day stability test.** That assessment is pending.
 
@@ -15,12 +15,13 @@ The same prebuilt archive works on compatible Linux distributions. You need **x8
 In an empty directory, run the following in Bash to download, verify and unpack the executable. Skip the source archives and PKGBUILD.
 
 ```sh
-base=https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.1
-file=blackbox-1.0.0-rc.1-linux-x86_64.tar.gz
+base=https://github.com/sthuizen/blackbox/releases/download/v1.0.0-rc.2
+file=blackbox-1.0.0-rc.2-linux-x86_64.tar.gz
 curl -fL "$base/$file" -o "$file" &&
-  echo "c6403cdb616863221f39ef99bd532dd3516776993e8f4fbb242404a641fe7192  $file" | sha256sum -c - &&
+  curl -fL "$base/SHA256SUMS" -o SHA256SUMS &&
+  grep -F "  $file" SHA256SUMS | sha256sum -c - &&
   tar -xzf "$file" &&
-  cd blackbox-1.0.0-rc.1-linux-x86_64 &&
+  cd blackbox-1.0.0-rc.2-linux-x86_64 &&
   ./blackbox --help
 ```
 
@@ -254,7 +255,11 @@ Live results list up to 20 active processes by combined bytes per second. For ea
 
 ## Hardware monitoring
 
-Open **Hardware → Overview** in the Omarchy viewer for current GPU load, temperatures, video memory, processor cooling and battery health. A card selector appears when multiple DRM devices are found. The history chart combines devices, using the highest observed GPU load, GPU temperature and VRAM percentage independently. Hover over bars for values. Choose 1h, 24h or 7d. Gaps and dashes indicate unavailable measurements.
+Open **Hardware → Overview** in the Omarchy viewer for current fan speed, GPU load, temperatures, video memory, processor cooling and battery health. A card selector appears when multiple DRM devices are found. The history chart combines devices, using the highest observed GPU load, GPU temperature and VRAM percentage independently. Hover over bars for values. Choose 1h, 24h or 7d. Gaps and dashes indicate unavailable measurements.
+
+Choose **Fan** for RPM bars with CPU and GPU temperature lines. Hover to compare all three peaks in the same time bucket. RPM and °C have independent scales starting at zero. Peaks can come from different samples within a bucket.
+
+Blackbox reads the fastest available `/sys/class/hwmon/hwmon*/fan*_input` in RPM at each hardware sample, without elevated privileges or fan control. Live JSON uses `thermal.fan_rpm` and history uses `fan_rpm`. Zero means stopped. Missing sensors and history before RC2 show a dash (-1 in JSON). The separate fans table follows the same retention as other hardware readings.
 
 ![Hardware overview using synthetic sensor readings and a thermal marker](docs/hardware.png)
 

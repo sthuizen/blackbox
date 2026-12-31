@@ -396,3 +396,15 @@ Tagged candidates use the same verification steps as branch builds. The workflow
 The [tag workflow](https://github.com/sthuizen/blackbox/actions/runs/52381779609) published the [Linux x86-64 prerelease](https://github.com/sthuizen/blackbox/releases/tag/v1.0.0-rc.1). The Ubuntu CI binary was 6,759,752 bytes, compared with 6,789,592 on the local Arch toolchain. The release archive was 4,140,744 bytes. Use the published checksum for that archive. Local and hosted builds are not byte-identical.
 
 On Arch, makepkg fetched the released archive using the published recipe. Both checksums matched. We extracted the resulting package without changing the host package database. The packaged CLI passed the smoke suite, five forced restarts and a five-second concurrent run with 50 samples, 320 completed queries and a successful SQLite integrity check. The packaged plugin passed validation. The 0.16.0 settings and two-way timeline checks passed again with the downloaded build. This covers staging and reading shared history, not a full pacman transaction or long-term RC operation.
+
+## RC2 fan history
+
+Blood 0.0.25 on Linux x86-64. All 54 Blood tests, check, lint, release build, compiled CLI smoke, hardware integration, plugin checks and offscreen Qt controls passed. Warm local medians over ten invocations of tools/hardware.py --measure, before and after, in wall / CPU milliseconds.
+
+| Command | Before | After |
+| --- | --- | --- |
+| --hardware | 1.94 / 1.80 | 2.34 / 2.10 |
+| --hardware-sample | 2.94 / 2.66 | 3.67 / 3.31 |
+| --hardware-history | 1.68 / 1.50 | 1.95 / 1.75 |
+
+The one-second recorder is unchanged. Cooling state cannot supply RPM, so the optional 30-second sampler reads hwmon tachometers. A companion table preserves the old nine-column inserts on rollback. The fastest fan may change identity on multi-fan systems. Independent bucket peaks cannot resolve sub-minute lag. No failed build or test attempts in this milestone.

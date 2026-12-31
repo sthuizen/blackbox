@@ -3,7 +3,7 @@ namespace blackbox
 @derive(sql.Row, std.Json)
 priv struct HardwarePeak {
     minute: i64, gpu: i64 = -1, vram_bp: i64 = -1, gpu_c: i64 = -1,
-    cpu_c: i64, cooling: i64, throttled: i64 = -1, charge: i64, health_bp: i64,
+    cpu_c: i64, cooling: i64, throttled: i64 = -1, charge: i64, health_bp: i64, fan_rpm: i64 = -1,
 }
 
 @derive(sql.Row, Copy)
@@ -24,7 +24,7 @@ priv fn vram_ratio(used: i64, total: i64) -> i64 {
 }
 
 priv fn hardware_peak(h: Hardware, minute: i64) -> HardwarePeak {
-    let p = HardwarePeak { minute, cpu_c: h.thermal.cpu_c, cooling: h.thermal.cooling,
+    let p = HardwarePeak { minute, fan_rpm: h.thermal.fan_rpm, cpu_c: h.thermal.cpu_c, cooling: h.thermal.cooling,
         charge: h.battery.charge_pct, health_bp: h.battery.health_bp }
     for card in h.gpus {
         if card.thermal_mask >= 0 { p.throttled = std.num.max(p.throttled, std.num.min(card.thermal_mask,1)) }
@@ -36,11 +36,14 @@ priv fn hardware_peak(h: Hardware, minute: i64) -> HardwarePeak {
 }
 
 priv fn store_hardware(mut p: HardwarePeak, cur: Baseline, days: i64) -> i64 needs { sql.Db } fails { sql.Error } {
-    sql.exec_script("CREATE TABLE IF NOT EXISTS hw(minute INTEGER PRIMARY KEY,gpu INTEGER,vram_bp INTEGER,gpu_c INTEGER,cpu_c INTEGER,cooling INTEGER,throttled INTEGER,charge INTEGER,health_bp INTEGER); CREATE TABLE IF NOT EXISTS baseline(id INTEGER PRIMARY KEY,boot INTEGER,stamp INTEGER,package_count INTEGER,core_count INTEGER,cores INTEGER,active INTEGER)")?
+    sql.exec_script("CREATE TABLE IF NOT EXISTS fans(minute INTEGER PRIMARY KEY,fan_rpm INTEGER); CREATE TABLE IF NOT EXISTS hw(minute INTEGER PRIMARY KEY,gpu INTEGER,vram_bp INTEGER,gpu_c INTEGER,cpu_c INTEGER,cooling INTEGER,throttled INTEGER,charge INTEGER,health_bp INTEGER); CREATE TABLE IF NOT EXISTS baseline(id INTEGER PRIMARY KEY,boot INTEGER,stamp INTEGER,package_count INTEGER,core_count INTEGER,cores INTEGER,active INTEGER)")?
     let prev = sql.query_as<Baseline>("SELECT boot,stamp,package_count,core_count,cores,active FROM baseline WHERE id=1",[])?
     if !prev.is_empty() { p.throttled = std.num.max(p.throttled,throttle_change(prev[0],cur)) }
     let _ = sql.exec("INSERT INTO hw VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(minute) DO UPDATE SET gpu=max(gpu,excluded.gpu),vram_bp=max(vram_bp,excluded.vram_bp),gpu_c=max(gpu_c,excluded.gpu_c),cpu_c=max(cpu_c,excluded.cpu_c),cooling=max(cooling,excluded.cooling),throttled=max(throttled,excluded.throttled),charge=excluded.charge,health_bp=excluded.health_bp",
         [sql.int(p.minute),sql.int(p.gpu),sql.int(p.vram_bp),sql.int(p.gpu_c),sql.int(p.cpu_c),sql.int(p.cooling),sql.int(p.throttled),sql.int(p.charge),sql.int(p.health_bp)])?
+    let _ = sql.exec("INSERT INTO fans VALUES(?,?) ON CONFLICT(minute) DO UPDATE SET fan_rpm=max(fan_rpm,excluded.fan_rpm)",
+        [sql.int(p.minute),sql.int(p.fan_rpm)])?
+    let _ = sql.exec("DELETE FROM fans WHERE minute <= ?",[sql.int(p.minute-days*1440)])?
     let _ = sql.exec("INSERT OR REPLACE INTO baseline VALUES(1,?,?,?,?,?,?)",[sql.int(cur.boot),sql.int(cur.stamp),sql.int(cur.package_count),sql.int(cur.core_count),sql.int(cur.cores),sql.int(p.throttled)])?
     let _ = sql.exec("DELETE FROM hw WHERE minute <= ?",[sql.int(p.minute-days*1440)])?
     if !prev.is_empty() && prev[0].active == 1 && prev[0].boot == cur.boot && cur.stamp >= prev[0].stamp && cur.stamp - prev[0].stamp <= 120 { return 0 }
@@ -59,12 +62,19 @@ priv fn save_hardware(dir: str, h: Hardware) -> i64 needs { std.sys.Clock, std.s
     }
 }
 
+@derive(sql.Row)
+priv struct FanTable { name: str }
+
 priv fn hardware_history(dir: str, minutes: i64) -> Vec<HardwarePeak> needs { std.sys.Clock, std.sys.Fs } fails { sql.Error } {
     if !(std.sys.Fs.exists("$dir/hardware.sqlite") ?? false) { return [] }
     let end = now_minute()
     let step = (minutes+239)/240
     provide { sql.sqlite.Open(database_path(dir,"hardware.sqlite")?, .{}) } {
-        sql.query_as<HardwarePeak>("SELECT (minute / ?) * ? AS minute,max(gpu) AS gpu,max(vram_bp) AS vram_bp,max(gpu_c) AS gpu_c,max(cpu_c) AS cpu_c,max(cooling) AS cooling,max(throttled) AS throttled,coalesce(min(nullif(charge,-1)),-1) AS charge,max(health_bp) AS health_bp FROM hw WHERE minute BETWEEN ? AND ? GROUP BY (minute / ?) ORDER BY minute",
+        // Keep pre-RC2 archives readable without modifying them on a history query.
+        let legacy = sql.query_as<FanTable>("SELECT name FROM sqlite_master WHERE type='table' AND name='fans'",[])?.is_empty()
+        let fan = if legacy { "-1" } else { "coalesce(max(fan_rpm),-1)" }
+        let source = if legacy { "hw" } else { "hw LEFT JOIN fans USING(minute)" }
+        sql.query_as<HardwarePeak>("SELECT (minute / ?) * ? AS minute,max(gpu) AS gpu,max(vram_bp) AS vram_bp,max(gpu_c) AS gpu_c,max(cpu_c) AS cpu_c,max(cooling) AS cooling,max(throttled) AS throttled,coalesce(min(nullif(charge,-1)),-1) AS charge,max(health_bp) AS health_bp,$fan AS fan_rpm FROM $source WHERE minute BETWEEN ? AND ? GROUP BY (minute / ?) ORDER BY minute",
             [sql.int(step),sql.int(step),sql.int(end-minutes+1),sql.int(end),sql.int(step)])?
     }
 }

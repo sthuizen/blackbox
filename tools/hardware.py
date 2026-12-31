@@ -33,6 +33,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert run("--gpu-processes") == dict(enabled=False, rows=[])
     assert not root.exists()
     data = run("--hardware")
+    assert -1 <= data["thermal"]["fan_rpm"] <= 100000
     b = data["battery"]
     assert -1 <= b["charge_pct"] <= 100
     if b["design"] > 0:
@@ -47,14 +48,21 @@ with tempfile.TemporaryDirectory() as tmp:
     assert root.stat().st_mode & 0o077 == 0
     now = int(time.time()/60)
     with sqlite3.connect(db) as conn:
+        conn.execute("DROP TABLE fans")
+        conn.commit()
+        assert run("--hardware-history","60")[0]["fan_rpm"] == -1
+        run("--hardware-sample")
+        conn.execute("INSERT INTO fans VALUES (1,7000)")
+        conn.execute("INSERT INTO fans VALUES (?,0)",(now-5,))
         conn.execute("INSERT INTO hw VALUES (1,1,1,1,1,1,1,1,1)")
         conn.execute("INSERT INTO hw VALUES (?,?,?,?,?,?,?,?,?)",(now-5,91,9567,57,83,0,1,-1,-1))
         conn.commit()
         run("--hardware-sample")
+        assert not conn.execute("SELECT * FROM fans WHERE minute=1").fetchall()
         assert not conn.execute("SELECT * FROM hw WHERE minute=1").fetchall()
         assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert all("name" not in r[1] and "pid" not in r[1] for r in conn.execute("PRAGMA table_info(hw)"))
-    assert any(p["throttled"] == 1 and p["charge"] == -1 for p in run("--hardware-history","60"))
+    assert any(p["fan_rpm"] == 0 and p["throttled"] == 1 and p["charge"] == -1 for p in run("--hardware-history","60"))
     assert max(r["vram_bp"] for r in run("--hardware-history","1440")) >= 9567
     (root / "process-monitor").write_text("on")
     result = run("--gpu-processes")

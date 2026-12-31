@@ -94,10 +94,28 @@ priv fn devices() -> Vec<Device> needs { std.sys.Fs } {
 
 // Cooling requests and hardware counter increments have different meanings.
 @derive(std.Json, Copy)
-priv struct Thermal { cpu_c: i64, cooling: i64 = -1, package_count: i64 = -1, core_count: i64 = -1, cores: i64 = 0 }
+priv struct Thermal { fan_rpm: i64 = -1, cpu_c: i64, cooling: i64 = -1, package_count: i64 = -1, core_count: i64 = -1, cores: i64 = 0 }
+
+priv fn fan_input(name: str) -> bool {
+    if name.len() < 10 || !name.starts_with("fan") || !name.ends_with("_input") { return false }
+    (std.num.parse_u64(name[3..name.len()-6]) ?? 0) > 0
+}
+
+priv fn fastest_fan(root: str) -> i64 needs { std.sys.Fs } {
+    let rpm: i64 = -1
+    for chip in std.sys.Fs.list(root) ?? [] {
+        let dir = "$root/${chip.name}"
+        for entry in std.sys.Fs.list(dir) ?? [] {
+            if fan_input(entry.name) {
+                rpm = std.num.max(rpm,sensor("$dir/${entry.name}",1,100000))
+            }
+        }
+    }
+    rpm
+}
 
 priv fn thermal(cpu_c: i64) -> Thermal needs { std.sys.Fs } {
-    let t = Thermal { cpu_c }
+    let t = Thermal { cpu_c, fan_rpm: fastest_fan("/sys/class/hwmon") }
     for c in std.sys.Fs.list("/sys/class/thermal") ?? [] {
         if !c.name.starts_with("cooling_device") { continue }
         let path = "/sys/class/thermal/${c.name}"

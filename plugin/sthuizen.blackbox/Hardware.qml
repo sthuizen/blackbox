@@ -16,7 +16,7 @@ ColumnLayout {
     property bool enabledTracking: false
     property int device: 0
     property int span: 60
-    property string metric: "vram_bp"
+    property string metric: heat && heat.fan_rpm >= 0 ? "fan_rpm" : "vram_bp"
     property bool historyError: false
     property bool clientError: false
     property int cursor: -1
@@ -28,8 +28,10 @@ ColumnLayout {
     readonly property var bat: live ? live.battery : null
     readonly property var heat: live ? live.thermal : null
     readonly property var selected: cursor < 0 ? null : history.find(r=>r.minute === first+step*cursor)
+    readonly property bool fans: metric === "fan_rpm"
+    readonly property real heatMax: Math.max(100,...history.map(r=>Math.max(r.cpu_c,r.gpu_c)))
     readonly property bool temperature: metric === "cpu_c" || metric === "gpu_c"
-    readonly property real scaleMax: temperature ? Math.max(100,...history.map(r=>r[metric])) : metric === "vram_bp" ? 10000 : metric === "health_bp" ? Math.max(10000,...history.map(r=>r.health_bp)) : 100
+    readonly property real scaleMax: fans ? Math.ceil(Math.max(1,...history.map(r=>r.fan_rpm))/1000)*1000 : temperature ? Math.max(100,...history.map(r=>r[metric])) : metric === "vram_bp" ? 10000 : metric === "health_bp" ? Math.max(10000,...history.map(r=>r.health_bp)) : 100
     spacing: 9
     function t(key) { return strings.t(key) }
     function fmt(n, unit, divisor, decimals) {
@@ -42,7 +44,7 @@ ColumnLayout {
         return used >= 0 && total > 0 ? Math.min(1,used/total) : 0
     }
     function reading(n) {
-        return temperature ? fmt(n,"°C") : (metric === "vram_bp" || metric === "health_bp") ? fmt(n,"%",100,1) : fmt(n,"%")
+        return fans ? fmt(n," RPM") : temperature ? fmt(n,"°C") : (metric === "vram_bp" || metric === "health_bp") ? fmt(n,"%",100,1) : fmt(n,"%")
     }
     function flags() {
         if (!heat) return "—"
@@ -68,7 +70,7 @@ ColumnLayout {
             numeric(g,["busy","vram_used","vram_total","gtt_used","gtt_total","temp","thermal_mask"]) &&
             g.busy<=100 && g.thermal_mask<=7 && typeof g.card==="string" && /^card[0-9]{1,3}$/.test(g.card) &&
             typeof g.driver==="string" && /^[a-zA-Z0-9_.+-]{1,64}$/.test(g.driver)) &&
-            numeric(d.thermal,["cpu_c","cooling","package_count","core_count","cores"]) &&
+            numeric(d.thermal,["fan_rpm","cpu_c","cooling","package_count","core_count","cores"]) &&
             numeric(b,["charge_pct","health_bp","cycles","power_mw","remaining_min","full","design"]) &&
             b.charge_pct<=100 && ["uAh","uWh",""].includes(b.unit) &&
             ["Unknown","Charging","Discharging","Full","Not charging"].includes(b.state)
@@ -97,7 +99,7 @@ ColumnLayout {
                 try {
                     let rows = JSON.parse(text.slice(0,80000))
                     if (!Array.isArray(rows) || rows.length>241 || !rows.every(r=>
-                        page.numeric(r,["minute","gpu","vram_bp","gpu_c","cpu_c","cooling","throttled","charge","health_bp"]) &&
+                        page.numeric(r,["fan_rpm","minute","gpu","vram_bp","gpu_c","cpu_c","cooling","throttled","charge","health_bp"]) &&
                         r.minute >= page.first-1 && r.minute <= page.end+1 && r.throttled<=1)) throw Error()
                     page.history = rows
                     page.historyError = false
@@ -215,6 +217,7 @@ ColumnLayout {
             }
         }
         RowLayout {
+            Caption { text: page.t("fan_rpm")+"  "+page.fmt(page.heat ? page.heat.fan_rpm : -1," RPM"); color: page.viewer.accent }
             Caption { Layout.fillWidth: true; text: page.t("thermalFlags")+"  "+page.flags() }
             Caption { text: page.t("draw")+"  "+(page.bat ? page.fmt(page.bat.power_mw," W",1000,2) : "—") }
             Caption { visible: !!page.bat && page.bat.remaining_min>=0; text: page.bat ? "  ≈ "+page.fmt(page.bat.remaining_min," min") : "" }
@@ -222,7 +225,7 @@ ColumnLayout {
         RowLayout {
             spacing: 4
             Repeater {
-                model: ["vram_bp","gpu","gpu_c","cpu_c","charge","health_bp"]
+                model: ["fan_rpm","vram_bp","gpu","gpu_c","cpu_c","charge","health_bp"]
                 Action {
                     required property string modelData
                     text: page.t(modelData)
@@ -252,7 +255,7 @@ ColumnLayout {
                 id: graph
                 anchors.fill: parent
                 anchors.margins: 8
-                readonly property var sourceData: [page.metric,page.history,page.first,page.bins,page.viewer.accent,page.scaleMax]
+                readonly property var sourceData: [page.metric,page.history,page.first,page.bins,page.viewer.accent,page.viewer.ink,Commons.Color.urgent,page.scaleMax,page.heatMax]
                 onSourceDataChanged: requestPaint()
                 onWidthChanged: requestPaint()
                 onHeightChanged: requestPaint()
@@ -264,11 +267,28 @@ ColumnLayout {
                         let x=(row.minute-page.first)/page.step*dx
                         let n=row[page.metric]
                         if (n>=0) {
-                            c.fillStyle=page.viewer.accent
+                            c.fillStyle=page.fans ? Qt.alpha(page.viewer.accent,0.5) : page.viewer.accent
                             let h=Math.max(1,height*n/page.scaleMax)
                             c.fillRect(x,height-h,Math.max(1,dx*0.82),h)
                         }
                         if (row.throttled===1) { c.fillStyle=Commons.Color.urgent; c.fillRect(x,0,Math.max(dx,2),6) }
+                    }
+                    if (!page.fans || !page.history.some(r=>r.fan_rpm>=0)) return
+                    for (let key of ["cpu_c","gpu_c"]) {
+                        c.strokeStyle=key==="cpu_c" ? page.viewer.ink : Commons.Color.urgent
+                        c.lineWidth=2
+                        c.beginPath()
+                        let previous=-2
+                        for (let row of page.history) {
+                            if (row[key]<0) continue
+                            let bin=(row.minute-page.first)/page.step
+                            let x=(bin+0.5)*dx
+                            let y=height-1-(height-2)*row[key]/page.heatMax
+                            if (bin===previous+1) c.lineTo(x,y)
+                            else { c.moveTo(x-1,y); c.lineTo(x+1,y) }
+                            previous=bin
+                        }
+                        c.stroke()
                     }
                 }
                 Rectangle {
@@ -295,6 +315,16 @@ ColumnLayout {
                 text: page.cursor<0 ? page.t("scale")+" "+page.reading(page.scaleMax) :
                     page.viewer.dateAt(page.first+page.cursor*page.step)+" · "+page.reading(page.selected ? page.selected[page.metric] : -1)
             }
+            Caption {
+                visible: page.fans
+                text: "CPU "+(page.cursor<0 ? "°C" : page.fmt(page.selected ? page.selected.cpu_c : -1,"°C"))
+            }
+            Caption {
+                visible: page.fans
+                color: Commons.Color.urgent
+                text: "GPU "+(page.cursor<0 ? "°C" : page.fmt(page.selected ? page.selected.gpu_c : -1,"°C"))
+            }
+            Caption { visible: page.fans && page.cursor<0; text: "0–"+page.heatMax+"°C" }
             Item { Layout.fillWidth: true }
             Caption { text: page.viewer.dateAt(page.end); color: page.viewer.faint }
         }
